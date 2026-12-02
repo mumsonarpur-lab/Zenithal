@@ -84,7 +84,7 @@
   </footer>
   <script src="/data.js"></script>
   <script>
-  document.documentElement.setAttribute('data-theme', localStorage.getItem('zenithal_theme') || 'dark');
+ document.documentElement.setAttribute('data-theme', localStorage.getItem('zenithal_theme') || 'dark');
 
 function toggleTheme() {
   const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
@@ -92,12 +92,11 @@ function toggleTheme() {
   localStorage.setItem('zenithal_theme', next);
 }
 
-      document.documentElement.setAttribute('data-theme', next);
-      localStorage.setItem('zenithal_theme', next);
+function quickSearch(text) {
+  document.getElementById('q').value = text;
+  runSearch();
+}
 
-    function quickSearch(text) {
-      document.getElementById('q').value = text;
-      runSearch();
     }
 
     function startVoice() {
