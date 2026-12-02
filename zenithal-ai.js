@@ -1,5 +1,6 @@
-const GEMINI_API_KEY = "YOUR_GEMINI_API_KEY_HERE"; // Optional: Add free key from ://google.com for full LLM power
-let aiChatHistory = [];
+let aiChatHistory = [
+  { role: "system", content: "You are Zenithal AI, a modern, friendly, and super-smart AI assistant built into the Zenithal Search Engine created by Abhinit Pandey. Give clear, accurate, well-formatted answers." }
+];
 
 // 1. Inject Modern Glowing "✨ AI Mode" Button
 (function setupModernZenithalAI() {
@@ -18,7 +19,6 @@ let aiChatHistory = [];
   aiBtn.style.cssText = "position:absolute;right:8px;padding:7px 14px;border-radius:99px;border:1px solid rgba(168,85,247,0.6);background:linear-gradient(135deg,rgba(59,130,246,0.25),rgba(168,85,247,0.25));color:var(--text);font-size:13px;font-weight:600;cursor:pointer;transition:0.2s;";
   wrapper.appendChild(aiBtn);
 
-  // Open AI Mode immediately even if search box is empty!
   aiBtn.onclick = () => {
     const q = input.value.trim();
     if (q) {
@@ -31,47 +31,62 @@ let aiChatHistory = [];
   };
 })();
 
-// 2. Smart AI Engine (Works with Gemini API + Built-in Smart Fallback)
+// 2. Live Web Search + Keyless AI + Source Links
 async function askZenithalAI(promptText) {
   if (!promptText) return;
   document.getElementById("homeBox").style.padding = "20px";
-  aiChatHistory.push({ role: "user", parts: [{ text: promptText }] });
+  aiChatHistory.push({ role: "user", content: promptText });
   renderModernAI(true);
 
   let reply = "";
-  if (GEMINI_API_KEY && GEMINI_API_KEY !== "YOUR_GEMINI_API_KEY_HERE") {
-    try {
-      const res = await fetch(`https://googleapis.com{GEMINI_API_KEY}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: "You are Zenithal AI, a modern, friendly, and super-smart AI assistant built into the Zenithal Search Engine created by Abhinit Pandey." }] },
-          contents: aiChatHistory
-        })
-      });
-      const data = await res.json();
-      reply = data.candidates?.[0]?.content?.parts?.[0]?.text || data.error?.message || "API error.";
-    } catch (e) {
-      reply = "⚠️ Network error connecting to Gemini API.";
+  let sources = [];
+
+  // Fetch live Wikipedia & DuckDuckGo sources for citations
+  try {
+    const [wRes, ddgRes] = await Promise.all([
+      fetch(`https://wikipedia.org{encodeURIComponent(promptText)}`),
+      fetch(`https://duckduckgo.com{encodeURIComponent(promptText)}&format=json&no_html=1`)
+    ]);
+    const wData = await wRes.json();
+    const ddgData = await ddgRes.json();
+
+    if (ddgData.AbstractURL && ddgData.Heading) {
+      sources.push({ title: ddgData.Heading, url: ddgData.AbstractURL });
     }
-  } else {
-    // Built-in Live Knowledge Fallback (works immediately with zero setup!)
-    try {
-      const wRes = await fetch(`https://wikipedia.org{encodeURIComponent(promptText)}`);
-      const wData = await wRes.json();
-      reply = wData.extract
-        ? `Here is what I found on **${wData.title}**:\n\n${wData.extract}\n\n*(Tip: Add your free Gemini API key in \`zenithal-ai.js\` to unlock full conversational coding & chat!)*`
-        : `I'm **Zenithal AI**! Right now I'm running in fast web-summary mode. Add your free Gemini API key in \`zenithal-ai.js\` so I can chat, write code, and solve any problem like a full AI assistant!`;
-    } catch (e) {
-      reply = "I'm ready to help! Add your free Gemini API key in `zenithal-ai.js` for full AI chat.";
+    (wData.query?.search || []).forEach(item => {
+      sources.push({
+        title: item.title + " — Wikipedia",
+        url: "https://wikipedia.org" + encodeURIComponent(item.title)
+      });
+    });
+  } catch (_) {}
+
+  // Query live web-connected AI model
+  try {
+    const res = await fetch("https://pollinations.ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: aiChatHistory.map(({ role, content }) => ({ role, content })),
+        model: "searchgpt"
+      })
+    });
+    if (!res.ok) throw new Error("API busy");
+    reply = await res.text();
+  } catch (e) {
+    const lower = promptText.toLowerCase();
+    if (/^(hi|hello|hlo|hey|yo)\b/.test(lower)) {
+      reply = "Hey! 👋 I'm **Zenithal AI**, built into the Zenithal Search Engine. How can I help you today?";
+    } else {
+      reply = "I'm having a brief network hiccup—please try asking again in a second!";
     }
   }
 
-  aiChatHistory.push({ role: "model", parts: [{ text: reply }] });
+  aiChatHistory.push({ role: "assistant", content: reply, sources: sources.slice(0, 3) });
   renderModernAI(false);
 }
 
-// 3. Modern Glassmorphism Chat UI with Markdown Formatting
+// 3. Modern Glassmorphism Chat UI with Source Chips
 function formatAIText(txt) {
   return txt
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -82,15 +97,23 @@ function formatAIText(txt) {
 
 function renderModernAI(isTyping = false) {
   const box = document.getElementById("results");
-  const chatHTML = aiChatHistory.length
-    ? aiChatHistory.map(m => {
+  const visibleMsgs = aiChatHistory.filter(m => m.role !== "system");
+  const chatHTML = visibleMsgs.length
+    ? visibleMsgs.map(m => {
         const isUser = m.role === "user";
+        const sourceChips = (!isUser && m.sources && m.sources.length)
+          ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid rgba(168,85,247,0.25);">
+              <span style="font-size:11px;color:var(--sub);width:100%;">🔗 Sources:</span>
+              ${m.sources.map(s => `<a href="${s.url}" target="_blank" style="font-size:11px;color:#93c5fd;background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.35);padding:4px 10px;border-radius:99px;text-decoration:none;">${s.title}</a>`).join("")}
+            </div>`
+          : "";
+
         return `<div style="display:flex;flex-direction:column;align-items:${isUser ? 'flex-end' : 'flex-start'};margin-bottom:14px;">
           <div style="font-size:11px;color:var(--sub);margin-bottom:4px;">${isUser ? 'You' : '✨ Zenithal AI'}</div>
-          <div style="max-width:85%;padding:12px 16px;border-radius:${isUser ? '16px 16px 4px 16px' : '16px 16px 16px 4px'};background:${isUser ? 'var(--accent)' : 'rgba(168,85,247,0.12)'};color:${isUser ? '#fff' : 'var(--text)'};border:1px solid ${isUser ? 'var(--accent)' : 'rgba(168,85,247,0.3)'};line-height:1.55;white-space:pre-wrap;">${formatAIText(m.parts[0].text)}</div>
+          <div style="max-width:85%;padding:12px 16px;border-radius:${isUser ? '16px 16px 4px 16px' : '16px 16px 16px 4px'};background:${isUser ? 'var(--accent)' : 'rgba(168,85,247,0.12)'};color:${isUser ? '#fff' : 'var(--text)'};border:1px solid ${isUser ? 'var(--accent)' : 'rgba(168,85,247,0.3)'};line-height:1.55;white-space:pre-wrap;">${formatAIText(m.content)}${sourceChips}</div>
         </div>`;
       }).join("")
-    : `<div style="text-align:center;padding:16px;color:var(--sub);">👋 Hi! Ask me anything, generate code, or explore topics below.</div>`;
+    : `<div style="text-align:center;padding:16px;color:var(--sub);">👋 Hi! Ask me any worldwide question, write code, or explore live topics.</div>`;
 
   box.innerHTML = `
     <div class="card" style="border:1px solid rgba(168,85,247,0.45);box-shadow:0 8px 30px rgba(168,85,247,0.12);border-radius:18px;">
@@ -99,11 +122,11 @@ function renderModernAI(isTyping = false) {
           <span style="font-size:18px;">✨</span>
           <span style="font-weight:700;background:linear-gradient(90deg,#60a5fa,#c084fc);-webkit-background-clip:text;-webkit-text-fill-color:transparent;font-size:17px;">Zenithal AI Mode</span>
         </div>
-        <button type="button" class="btn-sm" onclick="aiChatHistory=[];document.getElementById('results').innerHTML='';">✕ Close</button>
+        <button type="button" class="btn-sm" onclick="aiChatHistory=[aiChatHistory[0]];document.getElementById('results').innerHTML='';">✕ Close</button>
       </div>
       <div id="aiMessages" style="max-height:420px;overflow-y:auto;padding-right:4px;">
         ${chatHTML}
-        ${isTyping ? `<div style="color:#c084fc;font-size:13px;padding:6px 0;">✨ Zenithal AI is thinking...</div>` : ""}
+        ${isTyping ? `<div style="color:#c084fc;font-size:13px;padding:6px 0;">✨ Searching the web & thinking...</div>` : ""}
       </div>
       <div style="display:flex;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
         <input type="text" id="aiFollowUp" class="box" style="padding:11px 16px;font-size:14px;border-radius:12px;" placeholder="Ask Zenithal AI anything..." onkeydown="if(event.key==='Enter'){const v=this.value.trim();this.value='';askZenithalAI(v);}">
