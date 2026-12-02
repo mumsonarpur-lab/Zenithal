@@ -135,21 +135,15 @@ async function askZenithalAI(promptText) {
       hits.forEach(h => sources.push({ title: h.title, url: `https://${wHost}/wiki/${encodeURIComponent(h.title)}` }));
       const sumRes = await fetch(`https://${wHost}/api/rest_v1/page/summary/${encodeURIComponent(hits[0].title)}`).then(r => r.json()).catch(() => ({}));
       if (sumRes.extract) wikiSummary = sumRes.extract;
-    }
-  } catch (_) {}
-
-  if (!reply) {
-    const body = ddgSummary || wikiSummary;
-      aiChatHistory.push({ role: "ai", text: reply, sources: sources.slice(0, 3) });
-  renderGoogleAIMode(false);
+  if (! reply) {
+  const body = ddgSummary || wikiSummary;
+  aiChatHistory. push(...);     // <-- this got pasted BEFORE reply = body...
+  renderGoogleAIMode( false);
 }
-
-function startGoogleAIVoice() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return alert("Voice input works in Chrome and Edge.");
-  const rec = new SR();
-  rec.onresult = e => askZenithalAI(e.results[0][0].transcript);
-  rec.start();
+function startGoogleAIVoice() { ... }
+  reply = body ...              // <-- and reply = body ended up inside startGoogleAIVoice!
+}
+}
 
     reply = body 
       ? `${body.split(". ").filter(s => s.trim().length > 8).slice(0, 2).join(". ")}.\n\n**Key Details:**\n${body.split(". ").filter(s => s.trim().length > 8).slice(2, 5).map(s => `• ${s.replace(/\.$/, "")}.`).join("\n")}`
