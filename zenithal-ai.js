@@ -117,12 +117,14 @@ async function askZenithalAI(promptText) {
 
   // Gather Live Worldwide Sources (Wikipedia + DuckDuckGo)
   let wikiSummary = "";
-  let ddgSummary = "";
   try {
     const cleanTopic = promptText.replace(/^(what is|who is|tell me about|explain|how does|why is)\s+/i, "").replace(/\?+$/, "").trim() || promptText;
+    const wikiApi = "https://" + "en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch=" + encodeURIComponent(cleanTopic);
+    const ddgApi = "https://" + "://duckduckgo.com" + encodeURIComponent(cleanTopic) + "&format=json&no_html=1";
+
     const [wSearch, ddgRes] = await Promise.all([
-      fetch(`https://wikipedia.org{encodeURIComponent(cleanTopic)}`).then(r => r.json()).catch(() => ({})),
-      fetch(`https://duckduckgo.com{encodeURIComponent(cleanTopic)}&format=json&no_html=1`).then(r => r.json()).catch(() => ({}))
+      fetch(wikiApi).then(r => r.json()).catch(() => ({})),
+      fetch(ddgApi).then(r => r.json()).catch(() => ({}))
     ]);
 
     if (ddgRes.AbstractText) {
@@ -131,23 +133,12 @@ async function askZenithalAI(promptText) {
     }
     const hits = wSearch.query?.search || [];
     if (hits.length > 0) {
-      hits.forEach(h => sources.push({ title: h.title, url: "https://wikipedia.org" + encodeURIComponent(h.title) }));
-      const sumRes = await fetch(`https://wikipedia.org{encodeURIComponent(hits[0].title)}`).then(r => r.json()).catch(() => ({}));
+      hits.forEach(h => sources.push({ title: h.title, url: "https://" + "en.wikipedia.org/wiki/" + encodeURIComponent(h.title) }));
+      const sumApi = "https://" + "en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(hits[0].title);
+      const sumRes = await fetch(sumApi).then(r => r.json()).catch(() => ({}));
       if (sumRes.extract) wikiSummary = sumRes.extract;
     }
   } catch (_) {}
-
-  // Try Live LLM Synthesis (5s timeout)
-  if (!reply) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const hint = (ddgSummary || wikiSummary) ? ` Context: ${(ddgSummary || wikiSummary).slice(0, 450)}` : "";
-      const res = await fetch(`https://pollinations.ai{encodeURIComponent("You are Zenithal AI. Answer clearly with bullet points: " + promptText + hint)}`, { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const txt = await res.text();
-        if (txt && txt.length > 10 && !txt.includes("<!DOCTYPE")) reply = txt.trim();
       }
     } catch (_) {}
   }
