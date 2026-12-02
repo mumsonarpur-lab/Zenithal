@@ -84,19 +84,17 @@
   </footer>
   <script src="/data.js"></script>
   <script>
- document.documentElement.setAttribute('data-theme', localStorage.getItem('zenithal_theme') || 'dark');
+    document.documentElement.setAttribute('data-theme', localStorage.getItem('zenithal_theme') || 'black');
 
-function toggleTheme() {
-  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('zenithal_theme', next);
-}
+    function toggleTheme() {
+      const next = document.documentElement.getAttribute('data-theme') === 'black' ? 'white' : 'black';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('zenithal_theme', next);
+    }
 
-function quickSearch(text) {
-  document.getElementById('q').value = text;
-  runSearch();
-}
-
+    function quickSearch(text) {
+      document.getElementById('q').value = text;
+      runSearch();
     }
 
     function startVoice() {
@@ -260,7 +258,6 @@ syncZenithalEngine();
 setInterval(syncZenithalEngine, 600000);
 </script>
   <script type="module" src="/auth.js"></script>
-  <script src="zenithal-ai.js"></script>
+  <script src="/zenithal-ai.js"></script>
 </body>
 </html>
-
