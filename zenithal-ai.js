@@ -45,19 +45,24 @@ async function askZenithalAI(promptText) {
   // Fetch live Wikipedia & DuckDuckGo sources for citations
   try {
     const [wRes, ddgRes] = await Promise.all([
-      fetch(`https://wikipedia.org{encodeURIComponent(promptText)}`),
-      fetch(`https://duckduckgo.com{encodeURIComponent(promptText)}&format=json&no_html=1`)
-    ]);
-    const wData = await wRes.json();
-    const ddgData = await ddgRes.json();
+        // Query Gemini AI model
+    const GEMINI_API_KEY = "PASTE_YOUR_API_KEY_HERE";
+    const res = await fetch(`https://googleapis.com{GEMINI_API_KEY}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: aiChatHistory
+          .filter(m => m.role !== "system")
+          .map(m => ({
+            role: m.role === "assistant" ? "model" : "user",
+            parts: [{ text: m.content }]
+          }))
+      })
+    });
+    if (!res.ok) throw new Error("API busy");
+    const data = await res.json();
+    reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "No response.";
 
-    if (ddgData.AbstractURL && ddgData.Heading) {
-      sources.push({ title: ddgData.Heading, url: ddgData.AbstractURL });
-
-    }
-    (wData.query?.search || []).forEach(item => {
-      sources.push({
-        title: item.title + " — Wikipedia",
         url: "https://wikipedia.org" + encodeURIComponent(item.title)
       });
     });
