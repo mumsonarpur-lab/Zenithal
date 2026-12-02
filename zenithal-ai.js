@@ -137,14 +137,16 @@ async function askZenithalAI(promptText) {
     if (sumRes.extract) wikiSummary = sumRes.extract;
   }
 } catch (_) {}
-
-if (!reply) {
-
-      ? `${body.split(". ").filter(s => s.trim().length > 8).slice(0, 2).join(". ")}.\n\n**Key Details:**\n${body.split(". ").filter(s => s.trim().length > 8).slice(2, 5).map(s => `• ${s.replace(/\.$/, "")}.`).join("\n")}`
-      : `I searched worldwide for **"${promptText}"**. Try asking with specific keywords.`;
+  if (!reply) {
+    const body = ddgSummary || wikiSummary;
+    if (body) {
+      const sents = body.split(". ").filter(s => s.trim().length > 8);
+      reply = sents.slice(0, 2).join(". ") + ".\n\n**Key Details:**\n" + sents.slice(2, 5).map(s => `• ${s.replace(/\.$/, "")}.`).join("\n");
+    } else {
+      reply = `I searched worldwide for **"${promptText}"**. Try asking with specific keywords.`;
+    }
   }
 
-  aiChatHistory.push({ role: "ai", text: reply, sources: sources.slice(0, 3) });
   renderGoogleAIMode(false);
 }
 
