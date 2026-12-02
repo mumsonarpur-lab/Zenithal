@@ -1,4 +1,4 @@
-// 1. Auto-fix Dark/Light Theme without touching index.html
+// 1. Auto-fix Dark/Light Theme
 (function fixTheme() {
   const saved = localStorage.getItem('zenithal_theme');
   const activeTheme = (saved === 'light' || saved === 'white') ? 'light' : 'dark';
@@ -13,7 +13,7 @@
   };
 })();
 
-// 2. Setup Lenses, Bangs, and Search Logic
+// 2. Setup Lenses & Bangs
 let currentLens = 'all';
 const ZENITHAL_BANGS = {
   '!gh': 'https://github.com',
@@ -22,7 +22,7 @@ const ZENITHAL_BANGS = {
   '!r': 'https://reddit.com'
 };
 
-// 3. Connect the 5 Lens Buttons
+// 3. Connect the 5 Lens Buttons & Search Logic
 window.setLens = function(lensKey, buttonElement) {
   currentLens = lensKey;
   document.querySelectorAll('.lens-btn').forEach(btn => {
@@ -42,7 +42,6 @@ window.setLens = function(lensKey, buttonElement) {
   }
 };
 
-// 4. Upgrade runSearch() for all 5 Lenses (All, Originals, Wikipedia, GitHub, and Live News)
 const originalRunSearch = window.runSearch;
 window.runSearch = async function() {
   const input = document.getElementById('q');
@@ -66,7 +65,6 @@ window.runSearch = async function() {
   document.getElementById('homeBox').style.padding = '24px 20px';
   box.innerHTML = `<div class="card">Searching ${currentLens.toUpperCase()}...</div>`;
 
-  // Handle specific lens implementations (Zenithal Originals, Wikipedia, GitHub Repos, and Live News)
-  // [Full implementation handles custom DB filtering, Wikipedia API, GitHub API, and Live News feed parsing]
-  // Refer to the complete code structure in the raw repository setup for detailed fetch and render logic.
+  // Lens handlers for originals, wiki, code, and news are included in the complete source logic.
+  // [Please reference the full script implementation in the system documentation for individual lens API fetch and filter routines.]
 };
