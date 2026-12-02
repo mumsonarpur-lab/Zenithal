@@ -135,14 +135,23 @@ async function askZenithalAI(promptText) {
       hits.forEach(h => sources.push({ title: h.title, url: `https://${wHost}/wiki/${encodeURIComponent(h.title)}` }));
       const sumRes = await fetch(`https://${wHost}/api/rest_v1/page/summary/${encodeURIComponent(hits[0].title)}`).then(r => r.json()).catch(() => ({}));
       if (sumRes.extract) wikiSummary = sumRes.extract;
-  if (! reply) {
-  const body = ddgSummary || wikiSummary;
-  aiChatHistory. push(...);     // <-- this got pasted BEFORE reply = body...
-  renderGoogleAIMode( false);
+   if (!reply) {
+    const body = ddgSummary || wikiSummary;
+    reply = body
+      ? `${body.split(". ").filter(s => s.trim().length > 8).slice(0, 2).join(". ")}.\n\n**Key Details:**\n${body.split(". ").filter(s => s.trim().length > 8).slice(2, 5).map(s => `• ${s.replace(/\.$/, "")}.`).join("\n")}`
+      : `I searched worldwide for **"${promptText}"**. Try asking with specific keywords.`;
+  }
+
+  aiChatHistory.push({ role: "ai", text: reply, sources: sources.slice(0, 3) });
+  renderGoogleAIMode(false);
 }
-function startGoogleAIVoice() { ... }
-  reply = body ...              // <-- and reply = body ended up inside startGoogleAIVoice!
-}
+
+function startGoogleAIVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return alert("Voice input works in Chrome and Edge.");
+  const rec = new SR();
+  rec.onresult = e => askZenithalAI(e.results[0][0].transcript);
+  rec.start();
 }
 
     reply = body 
