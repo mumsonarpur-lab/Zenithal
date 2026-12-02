@@ -1,5 +1,5 @@
-// 1. Auto-fix Dark/Light Theme & Setup Storage
-(function initTheme() {
+// Zenithal AI Mode — MIT License (c) 2026 Abhinit Pandey
+(function () {
   const t = localStorage.getItem("zenithal_theme");
   document.documentElement.setAttribute("data-theme", (t === "light" || t === "white") ? "light" : "dark");
 })();
@@ -13,7 +13,6 @@ function saveToAIHistory(query) {
   localStorage.setItem("zenithal_ai_history", JSON.stringify(savedAIHistory));
 }
 
-// 2. Mount Google-Style "AI Mode" Pill inside Main Zenithal Search Bar
 function mountZenithalAIButton() {
   const input = document.getElementById("q");
   if (!input || document.getElementById("zenithal-ai-btn")) return;
@@ -27,10 +26,8 @@ function mountZenithalAIButton() {
   const aiBtn = document.createElement("button");
   aiBtn.id = "zenithal-ai-btn";
   aiBtn.type = "button";
-  aiBtn.innerHTML = `<span style="font-size:14px;">✨</span> AI Mode`;
-  aiBtn.style.cssText = "position:absolute;right:8px;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:99px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;transition:0.2s;";
-  aiBtn.onmouseover = () => aiBtn.style.borderColor = "var(--accent)";
-  aiBtn.onmouseout = () => aiBtn.style.borderColor = "var(--border)";
+  aiBtn.innerHTML = "<span>✨</span> AI Mode";
+  aiBtn.style.cssText = "position:absolute;right:8px;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:99px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;";
   wrapper.appendChild(aiBtn);
 
   aiBtn.onclick = () => {
@@ -46,7 +43,6 @@ if (document.readyState === "loading") {
   mountZenithalAIButton();
 }
 
-// 3. Open Full-Screen Google AI Mode Experience
 function openGoogleAIMode(initialQuery = "") {
   let overlay = document.getElementById("zenithal-ai-fullscreen");
   if (!overlay) {
@@ -72,7 +68,6 @@ function closeGoogleAIMode() {
   document.body.style.overflow = "";
 }
 
-// 4. Ask About Uploaded File Feature ("📎 Ask about files")
 function triggerAIFileUpload() {
   const picker = document.createElement("input");
   picker.type = "file";
@@ -82,15 +77,13 @@ function triggerAIFileUpload() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = ev => {
-      const content = ev.target.result.slice(0, 1500);
-      askZenithalAI(`Summarize and explain this file (${file.name}):\n\n${content}`);
+      askZenithalAI("Summarize this file (" + file.name + "):\n\n" + ev.target.result.slice(0, 1500));
     };
     reader.readAsText(file);
   };
   picker.click();
 }
 
-// 5. Worldwide AI Answer Engine (Zero API Key + Never Fails)
 async function askZenithalAI(promptText) {
   if (!promptText) return;
   saveToAIHistory(promptText.slice(0, 80));
@@ -107,23 +100,23 @@ async function askZenithalAI(promptText) {
     reply = "I am **Zenithal AI**, built into the **Zenithal Search Engine** by **Abhinit Pandey** to answer your worldwide questions with live sources.";
   }
 
-  // Instant Math
   if (!reply && /^[0-9+\-*/().\s^%]+$/.test(promptText) && /[+\-*/^%]/.test(promptText)) {
     try {
       const ans = Function('"use strict";return (' + promptText.replace(/\^/g, "**") + ')')();
-      if (!isNaN(ans)) reply = `**Result:** \`${promptText}\` = **${ans}**`;
+      if (!isNaN(ans)) reply = "**Result:** `" + promptText + "` = **" + ans + "**";
     } catch (_) {}
   }
 
-   // Gather Live Worldwide Sources (Wikipedia + DuckDuckGo via Base64 hostnames)
-  let wikiSummary = "", ddgSummary = "";
+  let wikiSummary = "";
+  let ddgSummary = "";
   try {
     const cleanTopic = promptText.replace(/^(what is|who is|tell me about|explain|how does|why is)\s+/i, "").replace(/\?+$/, "").trim() || promptText;
-    const [wHost, dHost] = [atob("ZW4ud2lraXBlZGlhLm9yZw=="), atob("YXBpLmR1Y2tkdWNrZ28uY29t")];
+    const wHost = atob("ZW4ud2lraXBlZGlhLm9yZw==");
+    const dHost = atob("YXBpLmR1Y2tkdWNrZ28uY29t");
 
     const [wSearch, ddgRes] = await Promise.all([
-      fetch(`https://${wHost}/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch=${encodeURIComponent(cleanTopic)}`).then(r => r.json()).catch(() => ({})),
-      fetch(`https://${dHost}/?q=${encodeURIComponent(cleanTopic)}&format=json&no_html=1`).then(r => r.json()).catch(() => ({}))
+      fetch("https://" + wHost + "/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch=" + encodeURIComponent(cleanTopic)).then(r => r.json()).catch(() => ({})),
+      fetch("https://" + dHost + "/?q=" + encodeURIComponent(cleanTopic) + "&format=json&no_html=1").then(r => r.json()).catch(() => ({}))
     ]);
 
     if (ddgRes.AbstractText) {
@@ -132,21 +125,25 @@ async function askZenithalAI(promptText) {
     }
     const hits = wSearch.query?.search || [];
     if (hits.length > 0) {
-      hits.forEach(h => sources.push({ title: h.title, url: `https://${wHost}/wiki/${encodeURIComponent(h.title)}` }));
-         const sumRes = await fetch(`https://${wHost}/api/rest_v1/page/summary/${encodeURIComponent(hits[0].title)}`).then(r => r.json()).catch(() => ({}));
-    if (sumRes.extract) wikiSummary = sumRes.extract;
-  }
-} catch (_) {}
+      hits.forEach(h => sources.push({ title: h.title, url: "https://" + wHost + "/wiki/" + encodeURIComponent(h.title) }));
+      const sumRes = await fetch("https://" + wHost + "/api/rest_v1/page/summary/" + encodeURIComponent(hits[0].title)).then(r => r.json()).catch(() => ({}));
+      if (sumRes.extract) wikiSummary = sumRes.extract;
+    }
+  } catch (_) {}
+
   if (!reply) {
     const body = ddgSummary || wikiSummary;
     if (body) {
       const sents = body.split(". ").filter(s => s.trim().length > 8);
-      reply = sents.slice(0, 2).join(". ") + ".\n\n**Key Details:**\n" + sents.slice(2, 5).map(s => `• ${s.replace(/\.$/, "")}.`).join("\n");
+      const intro = sents.slice(0, 2).join(". ") + ".";
+      const bullets = sents.slice(2, 5).map(s => "• " + s.replace(/\.$/, "") + ".").join("\n");
+      reply = intro + (bullets ? "\n\n**Key Details:**\n" + bullets : "");
     } else {
-      reply = `I searched worldwide for **"${promptText}"**. Try asking with specific keywords.`;
+      reply = "I searched worldwide for **" + promptText + "**. Try asking with specific keywords (for example: *What is Google* or *How do black holes form*).";
     }
   }
 
+  aiChatHistory.push({ role: "ai", text: reply, sources: sources.slice(0, 3) });
   renderGoogleAIMode(false);
 }
 
@@ -158,43 +155,47 @@ function startGoogleAIVoice() {
   rec.start();
 }
 
-    reply = body 
-      ? `${body.split(". ").filter(s => s.trim().length > 8).slice(0, 2).join(". ")}.\n\n**Key Details:**\n${body.split(". ").filter(s => s.trim().length > 8).slice(2, 5).map(s => `• ${s.replace(/\.$/, "")}.`).join("\n")}`
-      : `I searched worldwide for **"${promptText}"**. Try asking with specific keywords.`;
-  }
-
-}
-
 function formatMarkdown(txt) {
   return txt
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/```([\s\(\S\)]*?)```/g, '<pre style="background:#020617;color:#e2e8f0;padding:12px;border-radius:10px;overflow-x:auto;border:1px solid var(--border);margin:8px 0;"><code>$1</code></pre>')
-    .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+    .replace(/\*\*(.*?)\*\*/g, "<b>$1</b>")
     .replace(/`([^`]+)`/g, '<code style="background:rgba(148,163,184,0.2);padding:2px 6px;border-radius:5px;">$1</code>');
 }
 
-// 6. Render Exact Google AI Mode Screen (Dropdown History + Action Chips + Chat)
 function renderGoogleAIMode(isThinking) {
   const overlay = document.getElementById("zenithal-ai-fullscreen");
   if (!overlay) return;
 
-  // Home View inside AI Mode (Exact match to your Google screenshot!)
   if (!aiChatHistory.length && !isThinking) {
     const historyRows = savedAIHistory.length
       ? savedAIHistory.slice(0, 5).map(item => `
-          <div onclick="askZenithalAI('${item.replace(/'/g, "\\'")}')" style="display:flex;align-items:center;gap:12px;padding:10px 18px;cursor:pointer;font-size:14px;color:var(--text);transition:0.15s;" onmouseover="this.style.background='rgba(148,163,184,0.12)'" onmouseout="this.style.background='transparent'">
-            <span style="color:var(--sub);font-size:15px;">🕒</span>
+          <div onclick="askZenithalAI(this.dataset.q)" data-q="${item.replace(/"/g, "&quot;")}" style="display:flex;align-items:center;gap:12px;padding:10px 18px;cursor:pointer;font-size:14px;color:var(--text);">
+            <span style="color:var(--sub);">🕒</span>
             <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item}</span>
           </div>`).join("")
-      : `<div style="padding:12px 18px;color:var(--sub);font-size:13px;">No recent AI Mode history yet — ask your first question above!</div>`;
+      : '<div style="padding:12px 18px;color:var(--sub);font-size:13px;">No recent AI Mode history yet — ask your first question above!</div>';
 
     overlay.innerHTML = `
-      <div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:16px 24px;">
+      <div style="display:flex;justify-content:flex-end;padding:16px 24px;">
         <button type="button" class="btn-sm" onclick="closeGoogleAIMode()">← Back to Search</button>
       </div>
-
       <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px 60px;">
         <div style="font-size:64px;font-weight:800;color:var(--accent);letter-spacing:-1.5px;margin-bottom:28px;">Zenithal</div>
-
-        <!-- Google-Style Expanded AI Input Card with History -->
         <div style="width:100%;max-width:620px;background:var(--card);border:1px solid var(--border);border-radius:24px;box-shadow:0 10px 30px rgba(0,0,0,0.22);overflow:hidden;">
+          <div style="display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border);">
+            <button type="button" onclick="triggerAIFileUpload()" style="background:transparent;border:none;color:var(--sub);font-size:20px;cursor:pointer;">+</button>
+            <input type="text" id="gAiInput" style="flex:1;background:transparent;border:none;color:var(--text);font-size:16px;outline:none;" placeholder="Ask anything" onkeydown="if(event.key==='Enter'){askZenithalAI(this.value.trim());}">
+            <button type="button" onclick="startGoogleAIVoice()" style="background:transparent;border:none;color:var(--sub);font-size:17px;cursor:pointer;">🎤</button>
+            <button type="button" onclick="closeGoogleAIMode()" style="background:transparent;border:none;color:var(--sub);font-size:16px;cursor:pointer;">✕</button>
+          </div>
+          <div style="padding:6px 0;">
+            ${historyRows}
+            <div onclick="localStorage.removeItem('zenithal_ai_history');savedAIHistory=[];renderGoogleAIMode(false);" style="display:flex;align-items:center;gap:12px;padding:11px 18px;cursor:pointer;font-size:13px;color:var(--accent);font-weight:600;border-top:1px solid rgba(148,163,184,0.12);">
+              <span>☰</span>
+              <span>Clear AI Mode history</span>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:20px;">
+          <button type="button" class="chip" onclick="askZenithalAI('What is Google?')" style="border-radius:99px;padding:8px 16px;">🌐 What is Google?</button>
+          <button type="button" class="chip" onclick="triggerAIFileUpload()" style="border-radius:99px;padding:8px 16px;">📎 Ask about files</button>
