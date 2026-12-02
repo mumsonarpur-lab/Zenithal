@@ -1,10 +1,142 @@
-// 1. Auto-fix Dark/Light Theme & Setup Storage(function initTheme() {  const t = localStorage.getItem("zenithal_theme");  document.documentElement.setAttribute("data-theme", (t === "light" || t === "white") ? "light" : "dark");})();let aiChatHistory = [];let savedAIHistory = JSON.parse(localStorage.getItem("zenithal_ai_history") || "[]");function saveToAIHistory(query) {  if (!query) return;  savedAIHistory = [query, ...savedAIHistory.filter(item => item !== query)].slice(0, 8);  localStorage.setItem("zenithal_ai_history", JSON.stringify(savedAIHistory));}// 2. Mount Google-Style "AI Mode" Pill inside Main Zenithal Search Barfunction mountZenithalAIButton() {  const input = document.getElementById("q");  if (!input || document.getElementById("zenithal-ai-btn")) return;  const wrapper = document.createElement("div");  wrapper.style.cssText = "position:relative;width:100%;max-width:580px;display:flex;align-items:center;";  input.parentNode.insertBefore(wrapper, input);  wrapper.appendChild(input);  input.style.paddingRight = "125px";  const aiBtn = document.createElement("button");  aiBtn.id = "zenithal-ai-btn";  aiBtn.type = "button";  aiBtn.innerHTML = `<span style="font-size:14px;">✨</span> AI Mode`;  aiBtn.style.cssText = "position:absolute;right:8px;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:99px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;transition:0.2s;";  aiBtn.onmouseover = () => aiBtn.style.borderColor = "var(--accent)";  aiBtn.onmouseout = () => aiBtn.style.borderColor = "var(--border)";  wrapper.appendChild(aiBtn);  aiBtn.onclick = () => {    const q = input.value.trim();    input.value = "";    openGoogleAIMode(q);  };}if (document.readyState === "loading") {  document.addEventListener("DOMContentLoaded", mountZenithalAIButton);} else {  mountZenithalAIButton();}// 3. Open Full-Screen Google AI Mode Experiencefunction openGoogleAIMode(initialQuery = "") {  let overlay = document.getElementById("zenithal-ai-fullscreen");  if (!overlay) {    overlay = document.createElement("div");    overlay.id = "zenithal-ai-fullscreen";    overlay.style.cssText = "position:fixed;inset:0;z-index:999999;background:var(--bg);color:var(--text);display:flex;flex-direction:column;font-family:'Segoe UI',system-ui,sans-serif;overflow-y:auto;";    document.body.appendChild(overlay);  }  overlay.style.display = "flex";  document.body.style.overflow = "hidden";  renderGoogleAIMode(false);  if (initialQuery) {    askZenithalAI(initialQuery);  } else {    setTimeout(() => document.getElementById("gAiInput")?.focus(), 80);  }}function closeGoogleAIMode() {  const overlay = document.getElementById("zenithal-ai-fullscreen");  if (overlay) overlay.style.display = "none";  document.body.style.overflow = "";}// 4. Ask About Uploaded File Feature ("📎 Ask about files")function triggerAIFileUpload() {  const picker = document.createElement("input");  picker.type = "file";  picker.accept = ".txt,.js,.html,.css,.py,.json,.md,.csv";  picker.onchange = e => {    const file = e.target.files[0];    if (!file) return;    const reader = new FileReader();    reader.onload = ev => {      const content = ev.target.result.slice(0, 1500);      askZenithalAI(`Summarize and explain this file (${file.name}):\n\n${content}`);    };    reader.readAsText(file);  };  picker.click();}// 5. Worldwide AI Answer Engine (Zero API Key + Never Fails)async function askZenithalAI(promptText) {  if (!promptText) return;  saveToAIHistory(promptText.slice(0, 80));  aiChatHistory.push({ role: "user", text: promptText });  renderGoogleAIMode(true);  const lower = promptText.toLowerCase().trim();  let reply = "";  let sources = [];  if (/^(hi|hello|hlo|hey|yo|namaste)\b/.test(lower)) {    reply = "Hey! 👋 I'm **Zenithal AI**. Ask me anything about the world—science, history, coding, math, or any topic!";  } else if (lower.includes("who are you") || lower.includes("who made you")) {    reply = "I am **Zenithal AI**, built into the **Zenithal Search Engine** by **Abhinit Pandey** to answer your worldwide questions with live sources.";  }  // Instant Math  if (!reply && /^[0-9+\-*/().\s^%]+$/.test(promptText) && /[+\-*/^%]/.test(promptText)) {    try {      const ans = Function('"use strict";return (' + promptText.replace(/\^/g, "**") + ')')();      if (!isNaN(ans)) reply = `**Result:** \`${promptText}\` = **${ans}**`;    } catch (_) {}  }   // Gather Live Worldwide Sources (Wikipedia + DuckDuckGo via Base64 hostnames)  let wikiSummary = "", ddgSummary = "";  try {    const cleanTopic = promptText.replace(/^(what is|who is|tell me about|explain|how does|why is)\s+/i, "").replace(/\?+$/, "").trim() || promptText;    const [wHost, dHost] = [atob("ZW4ud2lraXBlZGlhLm9yZw=="), atob("YXBpLmR1Y2tkdWNrZ28uY29t")];    const [wSearch, ddgRes] = await Promise.all([      fetch(`https://${wHost}/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch=${encodeURIComponent(cleanTopic)}`).then(r => r.json()).catch(() => ({})),      fetch(`https://${dHost}/?q=${encodeURIComponent(cleanTopic)}&format=json&no_html=1`).then(r => r.json()).catch(() => ({}))    ]);    if (ddgRes.AbstractText) {      ddgSummary = ddgRes.AbstractText;      if (ddgRes.AbstractURL) sources.push({ title: ddgRes.Heading || cleanTopic, url: ddgRes.AbstractURL });    }    const hits = wSearch.query?.search || [];    if (hits.length > 0) {      hits.forEach(h => sources.push({ title: h.title, url: `https://${wHost}/wiki/${encodeURIComponent(h.title)}` }));      const sumRes = await fetch(`https://${wHost}/api/rest_v1/page/summary/${encodeURIComponent(hits[0].title)}`).then(r => r.json()).catch(() => ({}));      if (sumRes.extract) wikiSummary = sumRes.extract;    }  } catch (_) {}  if (!reply) {    const body = ddgSummary || wikiSummary;    reply = body       ? `${body.split(". ").filter(s => s.trim().length > 8).slice(0, 2).join(". ")}.\n\n**Key Details:**\n${body.split(". ").filter(s => s.trim().length > 8).slice(2, 5).map(s => `• ${s.replace(/\.$/, "")}.`).join("\n")}`      : `I searched worldwide for **"${promptText}"**. Try asking with specific keywords.`;  }}function formatMarkdown(txt) {  return txt    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")    .replace(/```([\s\(\S\)]*?)```/g, '<pre style="background:#020617;color:#e2e8f0;padding:12px;border-radius:10px;overflow-x:auto;border:1px solid var(--border);margin:8px 0;"><code>$1</code></pre>')    .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')    .replace(/`([^`]+)`/g, '<code style="background:rgba(148,163,184,0.2);padding:2px 6px;border-radius:5px;">$1</code>');}// 6. Render Exact Google AI Mode Screen (Dropdown History + Action Chips + Chat)function renderGoogleAIMode(isThinking) {  const overlay = document.getElementById("zenithal-ai-fullscreen");  if (!overlay) return;  // Home View inside AI Mode (Exact match to your Google screenshot!)  if (!aiChatHistory.length && !isThinking) {    const historyRows = savedAIHistory.length      ? savedAIHistory.slice(0, 5).map(item => `          <div onclick="askZenithalAI('${item.replace(/'/g, "\\'")}')" style="display:flex;align-items:center;gap:12px;padding:10px 18px;cursor:pointer;font-size:14px;color:var(--text);transition:0.15s;" onmouseover="this.style.background='rgba(148,163,184,0.12)'" onmouseout="this.style.background='transparent'">            <span style="color:var(--sub);font-size:15px;">🕒</span>            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item}</span>          </div>`).join("")      : `<div style="padding:12px 18px;color:var(--sub);font-size:13px;">No recent AI Mode history yet — ask your first question above!</div>`;    overlay.innerHTML = `      <div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:16px 24px;">        <button type="button" class="btn-sm" onclick="closeGoogleAIMode()">← Back to Search</button>      </div>      <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px 60px;">        <div style="font-size:64px;font-weight:800;color:var(--accent);letter-spacing:-1.5px;margin-bottom:28px;">Zenithal</div>        <!-- Google-Style Expanded AI Input Card with History -->        <div style="width:100%;max-width:620px;background:var(--card);border:1px solid var(--border);border-radius:24px;box-shadow:0 10px 30px rgba(0,0,0,0.22);overflow:hidden;">
+let aiChatHistory = [
+  { role: "system", content: "You are Zenithal AI, a modern, friendly, and super-smart AI assistant built into the Zenithal Search Engine created by Abhinit Pandey. Give clear, accurate, well-formatted answers." }
+];
+
+// 1. Inject Modern Glowing "✨ AI Mode" Button
+(function setupModernZenithalAI() {
+  const input = document.getElementById("q");
+  if (!input) return;
+
+  const wrapper = document.createElement("div");
+  wrapper.style.cssText = "position:relative;width:100%;max-width:580px;display:flex;align-items:center;";
+  input.parentNode.insertBefore(wrapper, input);
+  wrapper.appendChild(input);
+  input.style.paddingRight = "120px";
+
+  const aiBtn = document.createElement("button");
+  aiBtn.type = "button";
+  aiBtn.innerHTML = "✨ AI Mode";
+  aiBtn.style.cssText = "position:absolute;right:8px;padding:7px 14px;border-radius:99px;border:1px solid rgba(168,85,247,0.6);background:linear-gradient(135deg,rgba(59,130,246,0.25),rgba(168,85,247,0.25));color:var(--text);font-size:13px;font-weight:600;cursor:pointer;transition:0.2s;";
+  wrapper.appendChild(aiBtn);
 
 
+  aiBtn.onclick = () => {
+    const q = input.value.trim();
+    if (q) {
+      input.value = "";
+      askZenithalAI(q);
+    } else {
+      renderModernAI();
+      setTimeout(() => document.getElementById("aiFollowUp")?.focus(), 100);
+    }
+  };
+})();
 
+// 2. Live Web Search + Keyless AI + Source Links
+async function askZenithalAI(promptText) {
+  if (!promptText) return;
+  document.getElementById("homeBox").style.padding = "20px";
+  aiChatHistory.push({ role: "user", content: promptText });
+  renderModernAI(true);
 
+  let reply = "";
+  let sources = [];
 
+  // Fetch live Wikipedia & DuckDuckGo sources for citations
+  try {
+    const [wRes, ddgRes] = await Promise.all([
+      fetch(`https://wikipedia.org{encodeURIComponent(promptText)}`),
+      fetch(`https://duckduckgo.com{encodeURIComponent(promptText)}&format=json&no_html=1`)
+    ]);
+    const wData = await wRes.json();
+    const ddgData = await ddgRes.json();
 
+    if (ddgData.AbstractURL && ddgData.Heading) {
+      sources.push({ title: ddgData.Heading, url: ddgData.AbstractURL });
 
+    }
+    (wData.query?.search || []).forEach(item => {
+      sources.push({
+        title: item.title + " — Wikipedia",
+        url: "https://wikipedia.org" + encodeURIComponent(item.title)
+      });
+    });
+  } catch (_) {}
+
+  // Query live web-connected AI model
+  try {
+    const res = await fetch("https://pollinations.ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: aiChatHistory.map(({ role, content }) => ({ role, content })),
+        model: "searchgpt"
+      })
+    });
+    if (!res.ok) throw new Error("API busy");
+    reply = await res.text();
+  } catch (e) {
+    const lower = promptText.toLowerCase();
+    if (/^(hi|hello|hlo|hey|yo)\b/.test(lower)) {
+      reply = "Hey! 👋 I'm **Zenithal AI**, built into the Zenithal Search Engine. How can I help you today?";
+    } else {
+      reply = "I'm having a brief network hiccup—please try asking again in a second!";
+    }
+  }
+
+  aiChatHistory.push({ role: "assistant", content: reply, sources: sources.slice(0, 3) });
+  renderModernAI(false);
+}
+
+// 3. Modern Glassmorphism Chat UI with Source Chips
+function formatAIText(txt) {
+  return txt
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/```([\s\(\S\)]*?)```/g, '<pre style="background:#0b1120;padding:12px;border-radius:8px;overflow-x:auto;border:1px solid #334155;margin:8px 0;"><code>$1</code></pre>')
+    .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '<code style="background:rgba(148,163,184,0.2);padding:2px 5px;border-radius:4px;">$1</code>');
+}
+
+function renderModernAI(isTyping = false) {
+  const box = document.getElementById("results");
+  const visibleMsgs = aiChatHistory.filter(m => m.role !== "system");
+  const chatHTML = visibleMsgs.length
+    ? visibleMsgs.map(m => {
+        const isUser = m.role === "user";
+        const sourceChips = (!isUser && m.sources && m.sources.length)
+          ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid rgba(168,85,247,0.25);">
+              <span style="font-size:11px;color:var(--sub);width:100%;">🔗 Sources:</span>
+              ${m.sources.map(s => `<a href="${s.url}" target="_blank" style="font-size:11px;color:#93c5fd;background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.35);padding:4px 10px;border-radius:99px;text-decoration:none;">${s.title}</a>`).join("")}
+            </div>`
+          : "";
+
+        return `<div style="display:flex;flex-direction:column;align-items:${isUser ? 'flex-end' : 'flex-start'};margin-bottom:14px;">
+          <div style="font-size:11px;color:var(--sub);margin-bottom:4px;">${isUser ? 'You' : '✨ Zenithal AI'}</div>
+          <div style="max-width:85%;padding:12px 16px;border-radius:${isUser ? '16px 16px 4px 16px' : '16px 16px 16px 4px'};background:${isUser ? 'var(--accent)' : 'rgba(168,85,247,0.12)'};color:${isUser ? '#fff' : 'var(--text)'};border:1px solid ${isUser ? 'var(--accent)' : 'rgba(168,85,247,0.3)'};line-height:1.55;white-space:pre-wrap;">${formatAIText(m.content)}${sourceChips}</div>
+        </div>`;
+      }).join("")
+    : `<div style="text-align:center;padding:16px;color:var(--sub);">👋 Hi! Ask me any worldwide question, write code, or explore live topics.</div>`;
+
+  box.innerHTML = `
+    <div class="card" style="border:1px solid rgba(168,85,247,0.45);box-shadow:0 8px 30px rgba(168,85,247,0.12);border-radius:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--border);">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:18px;">✨</span>
+          <span style="font-weight:700;background:linear-gradient(90deg,#60a5fa,#c084fc);-webkit-background-clip:text;-webkit-text-fill-color:transparent;font-size:17px;">Zenithal AI Mode</span>
+        </div>
+        <button type="button" class="btn-sm" onclick="aiChatHistory=[aiChatHistory[0]];document.getElementById('results').innerHTML='';">✕ Close</button>
+      </div>
+      <div id="aiMessages" style="max-height:420px;overflow-y:auto;padding-right:4px;">
+        ${chatHTML}
+        ${isTyping ? `<div style="color:#c084fc;font-size:13px;padding:6px 0;">✨ Searching the web & thinking...</div>` : ""}
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <input type="text" id="aiFollowUp" class="box" style="padding:11px 16px;font-size:14px;border-radius:12px;" placeholder="Ask Zenithal AI anything..." onkeydown="if(event.key==='Enter'){const v=this.value.trim();this.value='';askZenithalAI(v);}">
+        <button type="button" class="btn" style="border-radius:12px;background:linear-gradient(135deg,#3b82f6,#9333ea);" onclick="const el=document.getElementById('aiFollowUp');const v=el.value.trim();el.value='';askZenithalAI(v);">Send</button>
+      </div>
+    </div>`;
+  const msgBox = document.getElementById("aiMessages");
+  if (msgBox) msgBox.scrollTop = msgBox.scrollHeight;
+}
 
 
