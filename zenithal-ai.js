@@ -140,6 +140,17 @@ async function askZenithalAI(promptText) {
 
   if (!reply) {
     const body = ddgSummary || wikiSummary;
+      aiChatHistory.push({ role: "ai", text: reply, sources: sources.slice(0, 3) });
+  renderGoogleAIMode(false);
+}
+
+function startGoogleAIVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return alert("Voice input works in Chrome and Edge.");
+  const rec = new SR();
+  rec.onresult = e => askZenithalAI(e.results[0][0].transcript);
+  rec.start();
+
     reply = body 
       ? `${body.split(". ").filter(s => s.trim().length > 8).slice(0, 2).join(". ")}.\n\n**Key Details:**\n${body.split(". ").filter(s => s.trim().length > 8).slice(2, 5).map(s => `• ${s.replace(/\.$/, "")}.`).join("\n")}`
       : `I searched worldwide for **"${promptText}"**. Try asking with specific keywords.`;
