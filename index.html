@@ -92,9 +92,9 @@
       const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('zenithal_theme', next);
-    }
+    }    
 
-    }
+    
 
     function quickSearch(text) {
       document.getElementById('q').value = text;
@@ -179,6 +179,7 @@
             return;
           }
         } catch (err) {}
+      }
           let htmlOut = '';
       const pages = await zenithalSupabaseSearch(raw);
       for (const p of pages) {
