@@ -83,6 +83,7 @@
     </div>
     <div>© 2026 Zenithal Search Engine • Built by Abhinit Pandey</div>
   </footer>
+  <script src="/search_engine.js"></script>
   <script src="/data.js"></script>
   <script>
     document.documentElement.setAttribute('data-theme', localStorage.getItem('zenithal_theme') || 'black');
@@ -176,79 +177,18 @@
             return;
           }
         } catch (err) {}
+          let htmlOut = '';
+      const pages = await zenithalSupabaseSearch(raw);
+      for (const p of pages) {
+        htmlOut += `<div class="card"><a class="title" href="${p.url}" target="_blank">${p.title}</a><div style="font-size:12px;color:#34d399;margin-top:2px;">${p.url}</div><p style="color:var(--sub);margin:6px 0 0;">${p.snippet || ''}</p></div>`;
       }
+      box.innerHTML = htmlOut || `<div class="card">No matches yet for "<b>${raw}</b>".</div>`;
 
-        // 6. Worldwide Web & Zenithal Index Search (Replaces Wikipedia-only search)
-      try {
-        // First, search your own Zenithal crawled index (zenithal_index.json)
-        const idxRes = await fetch(`${GITHUB_DATA_URL}?t=${Date.now()}`);
-        if (idxRes.ok) {
-          const idxData = await idxRes.json();
-          const pages = Array.isArray(idxData) ? idxData : (idxData.pages || []);
-          const customMatches = pages.filter(p =>
-            (p.title && p.title.toLowerCase().includes(lower)) ||
-            (p.snippet && p.snippet.toLowerCase().includes(lower))
-          );
-          for (let i = 0; i < customMatches.length; i++) {
-            const p = customMatches[i];
-            htmlOut += '<div class="card"><a class="title" href="' + p.url + '" target="_blank">' + p.title + '</a><div style="font-size:12px;color:#34d399;margin-top:2px;">' + p.url + '</div><p style="color:var(--sub);margin:6px 0 0;">' + p.snippet + '</p></div>';
-          }
-        }
-      } catch (e) {}
+            }
 
-      // Second, pull live worldwide web results (DuckDuckGo Instant + Web API)
-      try {
-        const webRes = await fetch('https://duckduckgo.com' + encodeURIComponent(raw) + '&format=json&no_html=1&skip_disambig=1');
-        const webData = await webRes.json();
-        
-        if (webData.AbstractText && webData.AbstractURL && !webData.AbstractURL.includes('wikipedia.org')) {
-          htmlOut += '<div class="card"><a class="title" href="' + webData.AbstractURL + '" target="_blank">' + (webData.Heading || raw) + '</a><div style="font-size:12px;color:#34d399;margin-top:2px;">' + webData.AbstractURL + '</div><p style="color:var(--sub);margin:6px 0 0;">' + webData.AbstractText + '</p></div>';
-        }
+    const urlQuery = new URLSearchParams(window.location.search).get('q');
+    if (urlQuery) {
 
-        const topics = webData.RelatedTopics || [];
-        for (let i = 0; i < topics.length; i++) {
-          const t = topics[i];
-          if (t.FirstURL && t.Text && !t.FirstURL.includes('wikipedia.org')) {
-            const titleText = t.Text.split(' - ')[0] || t.Text.slice(0, 60);
-            htmlOut += '<div class="card"><a class="title" href="' + t.FirstURL + '" target="_blank">' + titleText + '</a><div style="font-size:12px;color:#34d399;margin-top:2px;">' + t.FirstURL + '</div><p style="color:var(--sub);margin:6px 0 0;">' + t.Text + '</p></div>';
-          }
-        }
-      } catch (e) {}
-
-      if (!htmlOut) {
-        htmlOut = '<div class="card">No instant matches in Zenithal Index yet for "<b>' + raw + '</b>". <br><br><a class="title" href="https://google.com' + encodeURIComponent(raw) + '" target="_blank">Search full web via Google &rarr;</a></div>';
-      }
-
-      box.innerHTML = htmlOut;
-
-      if (typeof ZENITHAL_DB !== 'undefined') {
-        const matches = ZENITHAL_DB.filter(function(item) {
-          return item.title.toLowerCase().includes(lower) || item.keywords.some(function(k) { return lower.includes(k) || k.includes(lower); });
-        });
-        for (let i = 0; i < matches.length; i++) {
-          const m = matches.at(i);
-          htmlOut += '<div class="card" style="border-left:4px solid #3b82f6;"><div style="font-size:12px;color:#60a5fa;font-weight:bold;">⭐ ZENITHAL ORIGINAL • ' + m.category.toUpperCase() + '</div><div class="title" style="margin-top:4px;">' + m.title + '</div><p style="margin:8px 0 6px;">' + m.summary + '</p><p style="color:var(--sub);font-size:14px;margin:0;">' + m.example + '</p></div>';
-        }
-      }
-
-      // 6. Live Wikipedia Search
-      const apiUrl = 'https://' + 'en.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*&srsearch=' + encodeURIComponent(raw);
-      const res = await fetch(apiUrl);
-      const data = await res.json();
-      const items = (data.query && data.query.search) || [];
-      if (!items.length && !htmlOut) {
-        box.innerHTML = '<div class="card">No instant results found for "' + raw + '".</div>';
-        return;
-      }
-      for (let i = 0; i < items.length; i++) {
-        const item = items.at(i);
-        const wUrl = 'https://' + 'en.wikipedia.org/wiki/' + encodeURIComponent(item.title);
-        htmlOut += '<div class="card"><a class="title" href="' + wUrl + '" target="_blank">' + item.title + '</a><p style="color:var(--sub);margin:6px 0 0;">' + item.snippet + '...</p></div>';
-      }
-      box.innerHTML = htmlOut;
-    }
-   const urlQuery = new URLSearchParams(window.location.search).get('q');
-if (urlQuery) {
   document.getElementById('q').value = urlQuery;
   runSearch();
 }
