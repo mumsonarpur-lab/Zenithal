@@ -2,11 +2,16 @@ import os
 import re
 import time
 import requests
-from supabase import create_client
 
-SUPABASE_URL = os.environ["SUPABASE_URL"]
+SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_SECRET_KEY = os.environ["SUPABASE_SERVICE_KEY"]
-supabase = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
+
+SB_HEADERS = {
+    "apikey": SUPABASE_SECRET_KEY,
+    "Authorization": f"Bearer {SUPABASE_SECRET_KEY}",
+    "Content-Type": "application/json",
+    "Prefer": "resolution=ignore-duplicates"
+}
 
 HEADERS = {"User-Agent": "ZenithalBot/1.0 (+https://vercel.app)"}
 MAX_WIKI_RATIO = 0.05  # Strictly caps Wikipedia at 5%
@@ -15,6 +20,20 @@ total_inserted = 0
 wiki_inserted = 0
 seen_urls = set()
 batch = []
+
+def flush_batch():
+    global total_inserted, wiki_inserted, batch
+    if not batch:
+        return
+    res = requests.post(f"{SUPABASE_URL}/rest/v1/pages", headers=SB_HEADERS, json=batch, timeout=20)
+    if res.status_code in (200, 201):
+        w_count = sum(1 for item in batch if "wikipedia.org" in item["url"])
+        total_inserted += len(batch)
+        wiki_inserted += w_count
+        print(f"SUCCESS! Total Pages in Zenithal: {total_inserted:,} (Wiki: {wiki_inserted:,})")
+    else:
+        print(f"Supabase REST Error {res.status_code}: {res.text}")
+    batch = []
 
 def queue_page(url, title, snippet):
     global total_inserted, wiki_inserted, batch
@@ -32,58 +51,30 @@ def queue_page(url, title, snippet):
     if len(batch) >= 250:
         flush_batch()
 
-def flush_batch():
-    global total_inserted, wiki_inserted, batch
-    if not batch:
-        return
-    try:
-        supabase.table("pages").upsert(batch, on_conflict="url").execute()
-        w_count = sum(1 for item in batch if "wikipedia.org" in item["url"])
-        total_inserted += len(batch)
-        wiki_inserted += w_count
-        print(f"Total Pages in Zenithal: {total_inserted:,} (Wiki: {wiki_inserted:,})")
-    except Exception as e:
-        print(f"Supabase upsert error: {e}")
-    batch = []
-
 # 1. Dev.to API (Thousands of real tech & coding articles)
 print("Fetching Dev.to articles...")
-for page in range(1, 25):
+for page in range(1, 30):
     try:
         r = requests.get(f"https://dev.to{page}", headers=HEADERS, timeout=15).json()
-        if not r:
+        if not r or not isinstance(r, list):
             break
         for art in r:
             queue_page(art.get("url"), art.get("title"), art.get("description"))
     except Exception:
         pass
 
-# 2. Reddit Public Feeds (Links to BBC, Reuters, Times of India, The Hindu, NASA, TechCrunch, etc.)
-subreddits = ["worldnews", "india", "technology", "science", "programming", "news", "space", "gadgets", "business", "cricket"]
-for sub in subreddits:
-    print(f"Fetching web links from r/{sub}...")
-    after = ""
-    for _ in range(10):
-        try:
-            url = f"https://reddit.com{sub}/top.json?t=year&limit=100&after={after}"
-            data = requests.get(url, headers=HEADERS, timeout=15).json()
-            children = data.get("data", {}).get("children", [])
-            if not children:
-                break
-            for c in children:
-                post = c.get("data", {})
-                ext_url = post.get("url", "")
-                if ext_url and "reddit.com" not in ext_url and "redd.it" not in ext_url:
-                    domain = post.get("domain", "web")
-                    queue_page(ext_url, post.get("title"), f"Featured on {domain} — {post.get('title')}")
-            after = data.get("data", {}).get("after")
-            if not after:
-                break
-            time.sleep(0.5)
-        except Exception:
-            break
+# 2. Hacker News Top & Best Stories (Real global tech, science, business & news websites)
+print("Fetching Hacker News stories...")
+try:
+    ids = requests.get("https://firebaseio.com", timeout=15).json()[:300]
+    for item_id in ids:
+        item = requests.get(f"https://firebaseio.com{item_id}.json", timeout=10).json()
+        if item and item.get("url"):
+            queue_page(item["url"], item.get("title"), f"Trending on the web: {item.get('title')}")
+except Exception:
+    pass
 
-# 3. Direct Uncompressed RSS Feeds (India & Global News, Science, Tech)
+# 3. Direct RSS Feeds (India & Global News, Science, Tech)
 rss_feeds = [
     "https://indiatimes.com",
     "https://indiatimes.com",
@@ -110,7 +101,7 @@ for feed in rss_feeds:
         pass
 
 # 4. Wikipedia API (Strictly capped at 5% of total pages!)
-wiki_target = int(total_inserted * MAX_WIKI_RATIO)
+wiki_target = max(10, int(total_inserted * MAX_WIKI_RATIO))
 print(f"Fetching up to {wiki_target} Wikipedia pages (5% cap)...")
 while wiki_inserted < wiki_target:
     try:
