@@ -1,0 +1,25 @@
+name: Zenithal Bulk Index Importer
+
+on:
+  workflow_dispatch:
+
+jobs:
+  bulk-import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Zenithal Repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: pip install requests supabase
+
+      - name: Run Bulk Importer
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: python bulk_import.py
