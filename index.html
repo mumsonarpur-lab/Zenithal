@@ -177,25 +177,49 @@
         } catch (err) {}
       }
 
-      // 4. Live Weather (e.g. "weather Kolkata")
-      if (lower.startsWith('weather ')) {
-        const city = raw.slice(8).trim();
-        try {
-          const gRes = await fetch('https://' + '://open-meteo.com' + encodeURIComponent(city));
-          const gData = await gRes.json();
-          const p = gData.results.at(0);
-          if (p) {
-            const wRes = await fetch('https://' + '://open-meteo.com' + p.latitude + '&longitude=' + p.longitude + '&current_weather=true');
-            const wData = await wRes.json();
-            const cur = wData.current_weather;
-            box.innerHTML = '<div class="card"><div class="title">🌤️ Live Weather: ' + p.name + ', ' + p.country + '</div><p style="font-size:22px;font-weight:bold;margin:8px 0 4px;">' + cur.temperature + '°C</p><p style="color:var(--sub);margin:0;">Wind Speed: ' + cur.windspeed + ' km/h</p></div>';
-            return;
+        // 6. Worldwide Web & Zenithal Index Search (Replaces Wikipedia-only search)
+      try {
+        // First, search your own Zenithal crawled index (zenithal_index.json)
+        const idxRes = await fetch(`${GITHUB_DATA_URL}?t=${Date.now()}`);
+        if (idxRes.ok) {
+          const idxData = await idxRes.json();
+          const pages = Array.isArray(idxData) ? idxData : (idxData.pages || []);
+          const customMatches = pages.filter(p =>
+            (p.title && p.title.toLowerCase().includes(lower)) ||
+            (p.snippet && p.snippet.toLowerCase().includes(lower))
+          );
+          for (let i = 0; i < customMatches.length; i++) {
+            const p = customMatches[i];
+            htmlOut += '<div class="card"><a class="title" href="' + p.url + '" target="_blank">' + p.title + '</a><div style="font-size:12px;color:#34d399;margin-top:2px;">' + p.url + '</div><p style="color:var(--sub);margin:6px 0 0;">' + p.snippet + '</p></div>';
           }
-        } catch (err) {}
+        }
+      } catch (e) {}
+
+      // Second, pull live worldwide web results (DuckDuckGo Instant + Web API)
+      try {
+        const webRes = await fetch('https://duckduckgo.com' + encodeURIComponent(raw) + '&format=json&no_html=1&skip_disambig=1');
+        const webData = await webRes.json();
+        
+        if (webData.AbstractText && webData.AbstractURL && !webData.AbstractURL.includes('wikipedia.org')) {
+          htmlOut += '<div class="card"><a class="title" href="' + webData.AbstractURL + '" target="_blank">' + (webData.Heading || raw) + '</a><div style="font-size:12px;color:#34d399;margin-top:2px;">' + webData.AbstractURL + '</div><p style="color:var(--sub);margin:6px 0 0;">' + webData.AbstractText + '</p></div>';
+        }
+
+        const topics = webData.RelatedTopics || [];
+        for (let i = 0; i < topics.length; i++) {
+          const t = topics[i];
+          if (t.FirstURL && t.Text && !t.FirstURL.includes('wikipedia.org')) {
+            const titleText = t.Text.split(' - ')[0] || t.Text.slice(0, 60);
+            htmlOut += '<div class="card"><a class="title" href="' + t.FirstURL + '" target="_blank">' + titleText + '</a><div style="font-size:12px;color:#34d399;margin-top:2px;">' + t.FirstURL + '</div><p style="color:var(--sub);margin:6px 0 0;">' + t.Text + '</p></div>';
+          }
+        }
+      } catch (e) {}
+
+      if (!htmlOut) {
+        htmlOut = '<div class="card">No instant matches in Zenithal Index yet for "<b>' + raw + '</b>". <br><br><a class="title" href="https://google.com' + encodeURIComponent(raw) + '" target="_blank">Search full web via Google &rarr;</a></div>';
       }
 
-      // 5. Zenithal Original Database (data.js)
-      let htmlOut = '';
+      box.innerHTML = htmlOut;
+
       if (typeof ZENITHAL_DB !== 'undefined') {
         const matches = ZENITHAL_DB.filter(function(item) {
           return item.title.toLowerCase().includes(lower) || item.keywords.some(function(k) { return lower.includes(k) || k.includes(lower); });
