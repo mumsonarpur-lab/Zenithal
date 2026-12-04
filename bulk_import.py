@@ -26,7 +26,8 @@ def flush_batch():
     if not batch:
         return
     try:
-        res = requests.post(f"{SUPABASE_URL}/rest/v1/pages", headers=SB_HEADERS, json=batch, timeout=25)
+                res = requests.post(f"{SUPABASE_URL}/rest/v1/pages?on_conflict=url", headers=SB_HEADERS, json=batch, timeout=25)
+ res = requests.post(f"{SUPABASE_URL}/rest/v1/pages", headers=SB_HEADERS, json=batch, timeout=25)
         if res.status_code in (200, 201):
             w_count = sum(1 for item in batch if "wikipedia.org" in item["url"])
             total_inserted += len(batch)
