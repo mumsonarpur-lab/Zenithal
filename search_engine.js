@@ -1,13 +1,13 @@
 const ZENITHAL_SB_URL = "https://supabase.co";
-const ZENITHAL_SB_KEY = "PASTE_YOUR_SB_PUBLISHABLE_KEY_HERE";
+const ZENITHAL_SB_KEY = sb_publishable_-KIHl2MOze9aEPKjUU3EYg_Tq55e-g7
 
 async function zenithalSupabaseSearch(rawQuery) {
   try {
     const endpoint = `${ZENITHAL_SB_URL}/rest/v1/pages?or=(title.ilike.*${encodeURIComponent(rawQuery)}*,snippet.ilike.*${encodeURIComponent(rawQuery)}*)&order=inbound_links.desc&limit=25`;
     const response = await fetch(endpoint, {
       headers: {
-        "apikey": ZENITHAL_SB_KEY,
-        "Authorization": `Bearer ${ZENITHAL_SB_KEY}`
+        "apikey": ZENITHAL_SB_KEY
+        
       }
     });
     const data = await response.json();
