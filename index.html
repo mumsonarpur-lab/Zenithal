@@ -86,12 +86,14 @@
   <script src="/search_engine.js"></script>
   <script src="/data.js"></script>
   <script>
-    document.documentElement.setAttribute('data-theme', localStorage.getItem('zenithal_theme') || 'black');
+       document.documentElement.setAttribute('data-theme', localStorage.getItem('zenithal_theme') || 'dark');
 
     function toggleTheme() {
-      const next = document.documentElement.getAttribute('data-theme') === 'black' ? 'white' : 'black';
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('zenithal_theme', next);
+    }
+
     }
 
     function quickSearch(text) {
