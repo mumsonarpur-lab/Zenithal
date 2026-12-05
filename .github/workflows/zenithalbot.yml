@@ -32,4 +32,5 @@ jobs:
           git config user.email "bot@zenithal.local"
           git add data/
           git commit -m "ZenithalBot: Indexed new web pages" || exit 0
+          git pull --rebase origin main
           git push
