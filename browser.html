@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zenithal Browser</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, Arial, sans-serif; }
+    body { background: #0b1120; color: #e2e8f0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    /* Top Tab Strip (Chrome Style) */
+    .tab-strip {
+      display: flex;
+      align-items: center;
+      background: #090e1a;
+      padding: 6px 10px 0 10px;
+      gap: 4px;
+      user-select: none;
+    }
+    .tab {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #131c31;
+      color: #94a3b8;
+      padding: 7px 14px;
+      border-radius: 10px 10px 0 0;
+      font-size: 12.5px;
+      min-width: 140px;
+      max-width: 210px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      border-bottom: none;
+    }
+    .tab.active {
+      background: #18233c;
+      color: #ffffff;
+      font-weight: 600;
+      border-color: #26334d;
+    }
+    .tab-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tab-close { font-size: 12px; color: #94a3b8; padding: 2px 5px; border-radius: 50%; }
+    .tab-close:hover { background: #334155; color: #fff; }
+    .new-tab-btn {
+      background: transparent;
+      border: none;
+      color: #cbd5e1;
+      font-size: 18px;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 4px;
+    }
+    .new-tab-btn:hover { background: #1e293b; }
+
+    /* Browser Navigation & Address Bar */
+    .navbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #18233c;
+      padding: 7px 14px;
+      border-bottom: 1px solid #26334d;
+    }
+    .nav-btn {
+      background: transparent;
+      border: none;
+      color: #cbd5e1;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      font-size: 15px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .nav-btn:hover { background: #26334d; color: #fff; }
+
+    .omnibox {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      background: #0b1120;
+      border: 1px solid #2c3b59;
+      border-radius: 20px;
+      padding: 5px 14px;
+      gap: 8px;
+    }
+    .omnibox:focus-within { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.25); }
+    #urlInput {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: #f1f5f9;
+      font-size: 13.5px;
+      outline: none;
+    }
+    .go-btn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      padding: 5px 14px;
+      border-radius: 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .go-btn:hover { background: #1d4ed8; }
+
+    /* Bookmarks Bar */
+    .bookmarks-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: #131c31;
+      padding: 5px 16px;
+      border-bottom: 1px solid #26334d;
+      font-size: 12px;
+    }
+    .bm-item {
+      color: #cbd5e1;
+      cursor: pointer;
+      padding: 3px 8px;
+      border-radius: 6px;
+      text-decoration: none;
+    }
+    .bm-item:hover { background: #26334d; color: #fff; }
+
+    /* Browser Viewport */
+    #viewportContainer { flex: 1; position: relative; background: #0b1120; }
+    iframe.browser-frame {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: none;
+    }
+    iframe.browser-frame.active { display: block; }
+  </style>
+</head>
+<body>
+
+  <!-- Chrome-Style Tabs -->
+  <div class="tab-strip" id="tabStrip">
+    <button class="new-tab-btn" onclick="createTab('index.html', 'Zenithal Search')" title="New Tab">+</button>
+  </div>
+
+  <!-- Address Bar -->
+  <div class="navbar">
+    <button class="nav-btn" onclick="navBack()" title="Back">←</button>
+    <button class="nav-btn" onclick="navForward()" title="Forward">→</button>
+    <button class="nav-btn" onclick="navReload()" title="Reload">↻</button>
+    <button class="nav-btn" onclick="navigateTo('index.html')" title="Home">🏠</button>
+
+    <div class="omnibox">
+      <span style="color: #34d399; font-size: 13px;">🔒</span>
+      <input 
+        type="text" 
+        id="urlInput" 
+        placeholder="Search Zenithal or enter a web address..." 
+        onkeypress="if(event.key==='Enter') handleOmnibox()"
+        onfocus="this.select()"
+      />
+      <button onclick="addBookmark()" style="background:none; border:none; color:#94a3b8; cursor:pointer; font-size:15px;" title="Bookmark">☆</button>
+    </div>
+
+    <button class="go-btn" onclick="handleOmnibox()">Go</button>
+  </div>
+
+  <!-- Quick Bookmarks Bar -->
+  <div class="bookmarks-bar" id="bookmarksBar">
+    <span class="bm-item" onclick="navigateTo('index.html')">🔍 Zenithal Home</span>
+    <span class="bm-item" onclick="navigateTo('https://wikipedia.org')">📚 Wikipedia</span>
+    <span class="bm-item" onclick="navigateTo('https://openstreetmap.org')">🗺️ Maps</span>
+  </div>
+
+  <!-- Tab Iframes -->
+  <div id="viewportContainer"></div>
+
+  <script>
+    let tabs = [];
+    let activeTabId = null;
+
+    function createTab(url = 'index.html', title = 'Zenithal Search') {
+      const id = 'tab-' + Date.now() + Math.floor(Math.random() * 100);
+      tabs.push({ id, url, title });
+
+      // Create Iframe
+      const iframe = document.createElement('iframe');
+      iframe.className = 'browser-frame';
+      iframe.id = 'frame-' + id;
+      iframe.src = url;
+      iframe.onload = () => {
+        try {
+          const pageTitle = iframe.contentDocument.title;
+          if (pageTitle) updateTabTitle(id, pageTitle);
+        } catch (e) {}
+      };
+      document.getElementById('viewportContainer').appendChild(iframe);
+
+      switchTab(id);
+    }
+
+    function renderTabs() {
+      const strip = document.getElementById('tabStrip');
+      const addBtn = strip.querySelector('.new-tab-btn');
+      strip.querySelectorAll('.tab').forEach(el => el.remove());
+
+      tabs.forEach(t => {
+        const tabEl = document.createElement('div');
+        tabEl.className = 'tab' + (t.id === activeTabId ? ' active' : '');
+        tabEl.innerHTML = `
+          <span class="tab-title">🌐 ${t.title}</span>
+          <span class="tab-close" onclick="closeTab(event, '${t.id}')">✕</span>
+        `;
+        tabEl.onclick = () => switchTab(t.id);
+        strip.insertBefore(tabEl, addBtn);
+      });
+    }
+
+    function switchTab(id) {
+      activeTabId = id;
+      const current = tabs.find(t => t.id === id);
+      if (!current) return;
+
+      document.querySelectorAll('.browser-frame').forEach(f => f.classList.remove('active'));
+      const activeFrame = document.getElementById('frame-' + id);
+      if (activeFrame) activeFrame.classList.add('active');
+
+      document.getElementById('urlInput').value = current.url === 'index.html'
+        ? 'zenithal://home'
+        : current.url;
+
+      renderTabs();
+    }
+
+    function updateTabTitle(id, newTitle) {
+      const t = tabs.find(tab => tab.id === id);
+      if (t) {
+        t.title = newTitle;
+        renderTabs();
+      }
+    }
+
+    function closeTab(e, id) {
+      e.stopPropagation();
+      if (tabs.length === 1) return; // Keep at least 1 tab open
+      tabs = tabs.filter(t => t.id !== id);
+      const frame = document.getElementById('frame-' + id);
+      if (frame) frame.remove();
+      if (activeTabId === id) {
+        switchTab(tabs[tabs.length - 1].id);
+      } else {
+        renderTabs();
+      }
+    }
+
+    function navigateTo(targetUrl) {
+      const current = tabs.find(t => t.id === activeTabId);
+      const frame = document.getElementById('frame-' + activeTabId);
+      if (!current || !frame) return;
+
+      current.url = targetUrl;
+      current.title = targetUrl === 'index.html' ? 'Zenithal Search' : targetUrl.replace(/^https?:\/\//, '');
+      frame.src = targetUrl;
+      document.getElementById('urlInput').value = targetUrl === 'index.html' ? 'zenithal://home' : targetUrl;
+      renderTabs();
+    }
+
+    function handleOmnibox() {
+      const val = document.getElementById('urlInput').value.trim();
+      if (!val || val === 'zenithal://home') {
+        navigateTo('index.html');
+        return;
+      }
+
+      const isUrl = /^(https?:\/\/)?([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(\/.*)?$/.test(val) && !val.includes(' ');
+      if (isUrl) {
+        const fullUrl = val.startsWith('http://') || val.startsWith('https://') ? val : 'https://' + val;
+        navigateTo(fullUrl);
+      } else {
+        // Search on Zenithal inside the active tab
+        navigateTo(`index.html?q=${encodeURIComponent(val)}`);
+        document.getElementById('urlInput').value = `zenithal://search?q=${encodeURIComponent(val)}`;
+        updateTabTitle(activeTabId, `${val} - Zenithal`);
+      }
+    }
+
+    function navBack() {
+      const frame = document.getElementById('frame-' + activeTabId);
+      if (frame) frame.contentWindow.history.back();
+    }
+
+    function navForward() {
+      const frame = document.getElementById('frame-' + activeTabId);
+      if (frame) frame.contentWindow.history.forward();
+    }
+
+    function navReload() {
+      const frame = document.getElementById('frame-' + activeTabId);
+      if (frame) frame.src = frame.src;
+    }
+
+    function addBookmark() {
+      const current = tabs.find(t => t.id === activeTabId);
+      if (!current) return;
+      const bm = document.createElement('span');
+      bm.className = 'bm-item';
+      bm.textContent = '⭐ ' + current.title;
+      bm.onclick = () => navigateTo(current.url);
+      document.getElementById('bookmarksBar').appendChild(bm);
+    }
+
+    // Open default Zenithal Search tab on startup
+    createTab('index.html', 'Zenithal Search');
+  </script>
+</body>
+</html>
