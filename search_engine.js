@@ -18,17 +18,19 @@
     }
   }
 
-  window.searchZenithal = async function (query) {
-    if (!query || !query.trim()) return [];
-    const res = await fetch(`/api/search?action=search&q=${encodeURIComponent(query.trim())}`);
-    const data = await res.json();
-    return data.results || [];
-  };
+  function findResultsContainer() {
+    return (
+      document.getElementById("results") ||
+      document.getElementById("search-results") ||
+      document.getElementById("results-container") ||
+      Array.from(document.querySelectorAll("div")).find(
+        el => el.textContent.includes("Searching Zenithal") && el.children.length <= 2
+      )
+    );
+  }
 
   function renderResults(results, query) {
-    const box = document.getElementById("results") ||
-                document.getElementById("search-results") ||
-                Array.from(document.querySelectorAll("div")).find(el => el.textContent.trim() === "Searching Zenithal...");
+    const box = findResultsContainer();
     if (!box) return;
 
     if (!results || results.length === 0) {
@@ -47,25 +49,61 @@
     `).join("");
   }
 
-  document.addEventListener("DOMContentLoaded", () => {
+  window.searchZenithal = async function (query) {
+    const q = (query || "").trim();
+    if (!q) return [];
+    const box = findResultsContainer();
+    if (box) box.innerHTML = `<div style="color:#38bdf8;text-align:left;">Searching ${q}...</div>`;
+
+    try {
+      const res = await fetch(`/api/search?action=search&q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      const results = data.results || [];
+      renderResults(results, q);
+      return results;
+    } catch (err) {
+      if (box) box.innerHTML = `<div style="color:#f87171;text-align:left;">Search error: ${err.message}</div>`;
+      return [];
+    }
+  };
+
+  // Override any old inline search handlers in index.html
+  window.performSearch = function () {
+    const input = document.querySelector("input[type='text'], input[type='search']");
+    if (input) window.searchZenithal(input.value);
+  };
+
+  function bindSearchUI() {
     loadZenithalCount();
 
     const input = document.querySelector("input[type='text'], input[type='search']");
-    const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Search Zenithal"));
+    const btn = Array.from(document.querySelectorAll("button")).find(b =>
+      b.textContent.includes("Search Zenithal")
+    );
 
-    async function handleSearch(e) {
-      if (e) e.preventDefault();
-      if (!input || !input.value.trim()) return;
-      const q = input.value.trim();
-      const results = await window.searchZenithal(q);
-      renderResults(results, q);
+    if (btn) {
+      btn.removeAttribute("onclick");
+      btn.onclick = function (e) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (input) window.searchZenithal(input.value);
+      };
     }
 
-    if (btn) btn.addEventListener("click", handleSearch);
     if (input) {
-      input.addEventListener("keypress", (e) => {
-        if (e.key === "Enter") handleSearch(e);
-      });
+      input.onkeydown = function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          window.searchZenithal(input.value);
+        }
+      };
     }
-  });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindSearchUI);
+  } else {
+    bindSearchUI();
+  }
 })();
