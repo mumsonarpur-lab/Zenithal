@@ -55,24 +55,27 @@
     }
     return "";
   }
-  window.switchTab = function (tab) {
-    currentTab = tab;
-    ["all", "images", "news", "videos"].forEach(t => {
-      const btn = document.getElementById("tab-" + t);
-      if (btn) {
-        btn.style.borderColor = t === tab ? "var(--accent)" : "var(--border)";
-        btn.style.fontWeight = t === tab ? "700" : "400";
-      }
-    });
-    const inp = document.getElementById("q");
-    if (inp && inp.value.trim()) window.searchZenithal(inp.value);
-  };
-
-  async function searchMedia(q, type) {
-    const mediaType = type === "videos" ? "video" : "bitmap";
-    const url = "https://wikimedia.org" + encodeURIComponent(q) + "&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=400&format=json&origin=*";
-    const data = await (await fetch(url)).json();
+   async function searchMedia(q, type) {
+    const cleanQ = q.replace(/\b(images?|pictures?|photos?|videos?|of)\b/gi, "").trim() || q;
+    const filter = type === "videos" ? " filetype:video" : " filetype:bitmap";
+    const url = "https://wikimedia.org" + encodeURIComponent(cleanQ + filter) + "&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url&iiurlwidth=400&format=json&origin=*";
+    const res = await fetch(url);
+    const data = await res.json();
     const pages = data.query && data.query.pages ? Object.values(data.query.pages) : [];
+    const items = pages.filter(p => p.imageinfo && p.imageinfo[0]).map(p => ({
+      title: p.title.replace("File:", "").replace(/\.[^/.]+$/, ""),
+      thumb: p.imageinfo[0].thumburl || p.imageinfo[0].url,
+      full: p.imageinfo[0].url,
+      page: p.imageinfo[0].descriptionurl || p.imageinfo[0].url
+    }));
+    if (!items.length) return '<div class="card">No ' + type + ' found for "<b>' + cleanQ + '</b>". Try a shorter keyword!</div>';
+    if (type === "videos") {
+      return items.map(v => '<div class="card"><div class="title">🎬 ' + v.title + '</div><video controls src="' + v.full + '" style="width:100%;max-height:320px;border-radius:10px;margin-top:8px;"></video></div>').join("");
+    }
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;">' +
+      items.map(img => '<a href="' + img.page + '" target="_blank" class="card" style="padding:8px;margin:0;text-decoration:none;"><img src="' + img.thumb + '" style="width:100%;height:130px;object-fit:cover;border-radius:8px;"><div style="font-size:12px;color:var(--text);margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + img.title + '</div></a>').join("") + '</div>';
+  }
+
     const items = pages.filter(p => p.imageinfo && p.imageinfo[0]).map(p => {
       const info = p.imageinfo[0];
       const title = p.title.replace("File:", "").replace(/\.[^/.]+$/, "");
