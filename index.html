@@ -45,6 +45,130 @@
   </style>
 </head>
 <body>
+  <!-- Chrome-Style Full-Width Top Address Bar -->
+<div id="chromeTopBar" style="
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 46px;
+  background: #131c31;
+  border-bottom: 1px solid #26334d;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  gap: 10px;
+  z-index: 99999;
+  font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+">
+  <!-- Back, Forward, Reload, Home -->
+  <button onclick="history.back()" class="c-btn" title="Back">←</button>
+  <button onclick="history.forward()" class="c-btn" title="Forward">→</button>
+  <button onclick="location.reload()" class="c-btn" title="Reload">↻</button>
+  <button onclick="window.location.href='index.html'" class="c-btn" title="Home">🏠</button>
+
+  <!-- Long Rectangular Google-Style Address Box -->
+  <div id="cOmnibox" style="
+    flex: 1;
+    height: 32px;
+    background: #0b1120;
+    border: 1px solid #2d3d5e;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 8px;
+  ">
+    <span style="color: #34d399; font-size: 13px;" title="Secure">🔒</span>
+    <input 
+      type="text" 
+      id="topAddressInput" 
+      placeholder="Search Zenithal or type a URL..." 
+      onkeypress="if(event.key==='Enter') runTopAddressBar()"
+      onfocus="this.select()"
+      style="
+        flex: 1;
+        width: 100%;
+        background: transparent;
+        border: none;
+        color: #f1f5f9;
+        font-size: 13.5px;
+        outline: none;
+      "
+    />
+    <span onclick="alert('Page bookmarked!')" style="color: #94a3b8; cursor: pointer; font-size: 15px;" title="Bookmark">☆</span>
+  </div>
+
+  <!-- Go Button -->
+  <button onclick="runTopAddressBar()" style="
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  ">Go</button>
+</div>
+
+<style>
+  /* Push page content down 46px so the top bar never covers your buttons */
+  body {
+    padding-top: 46px !important;
+  }
+  .c-btn {
+    background: transparent;
+    border: none;
+    color: #cbd5e1;
+    width: 28px;
+    height: 28px;
+    border-radius: 4px;
+    font-size: 15px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .c-btn:hover {
+    background: #1e293b;
+    color: #fff;
+  }
+  #cOmnibox:focus-within {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+  }
+</style>
+
+<script>
+  // Show current URL in the long top box automatically
+  window.addEventListener('DOMContentLoaded', () => {
+    const box = document.getElementById('topAddressInput');
+    if (box) box.value = window.location.href;
+  });
+
+  function runTopAddressBar() {
+    const val = document.getElementById('topAddressInput').value.trim();
+    if (!val) return;
+
+    // If user typed a website URL (e.g. youtube.com), go there
+    const isUrl = /^(https?:\/\/)?([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(\/.*)?$/.test(val) && !val.includes(' ');
+    if (isUrl) {
+      window.location.href = val.startsWith('http') ? val : 'https://' + val;
+    } else {
+      // Otherwise run a Zenithal search!
+      const searchInput = document.querySelector('input[placeholder*="Try:"], #searchInput');
+      if (searchInput) {
+        searchInput.value = val;
+        document.getElementById('topAddressInput').value = 'zenithal://search?q=' + encodeURIComponent(val);
+        const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Search Zenithal'));
+        if (btn) btn.click();
+      }
+    }
+  }
+</script>
+
   <div class="topbar">
     <span class="badge">Zenithal Enterprise v6.0</span>
     <button class="btn-sm" onclick="toggleTheme()">Theme</button>
