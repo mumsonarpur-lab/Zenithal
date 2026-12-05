@@ -5,6 +5,7 @@ import os
 import re
 import glob
 import time
+import random
 import hashlib
 import sqlite3
 import asyncio
@@ -14,7 +15,8 @@ from urllib.parse import urljoin, urlparse
 from collections import deque
 
 os.makedirs("data", exist_ok=True)
-MAX_SHARD_BYTES = 75 * 1024 * 1024  # 75 MB per shard (safe for GitHub)
+MAX_SHARD_BYTES = 75 * 1024 * 1024  # 75 MB per shard
+FRONTIER_FILE = "data/frontier.txt"
 
 def get_url_hash(url):
     return hashlib.blake2b(url.encode("utf-8"), digest_size=8).hexdigest()
@@ -57,8 +59,21 @@ def init_shard(db_path):
     conn.commit()
     return conn
 
+def load_all_known_hashes():
+    """Loads already-crawled URL hashes across all shards so ZenithalBot never repeats pages."""
+    known = set()
+    for shard in glob.glob("data/zenithal_shard_*.db"):
+        try:
+            conn = sqlite3.connect(shard)
+            for (h,) in conn.execute("SELECT url_hash FROM pages"):
+                known.add(h)
+            conn.close()
+        except Exception:
+            pass
+    return known
+
 async def crawl_single_page(session, url):
-    headers = {"User-Agent": "ZenithalBot/1.0 (+https://vercel.app)"}
+    headers = {"User-Agent": "ZenithalBot/2.1 (+https://vercel.app)"}
     try:
         async with session.get(url, headers=headers, timeout=6) as res:
             if res.status != 200 or "text/html" not in res.headers.get("Content-Type", ""):
@@ -78,7 +93,7 @@ async def crawl_single_page(session, url):
                 if parsed.scheme in ("http", "https") and 10 < len(full) < 200:
                     out_links.append(full)
 
-            return (url, title[:160], snippet, list(set(out_links))[:35])
+            return (url, title[:160], snippet, list(set(out_links))[:40])
     except Exception:
         return None
 
@@ -90,7 +105,7 @@ async def run_zenithalbot(pages_per_run=5000):
     total_docs = c.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
     wiki_docs = c.execute("SELECT COUNT(*) FROM pages WHERE url LIKE '%wikipedia.org%'").fetchone()[0]
 
-    seeds = [
+    default_seeds = [
         "https://ndtv.com",
         "https://indiatimes.com",
         "https://thehindu.com",
@@ -103,14 +118,28 @@ async def run_zenithalbot(pages_per_run=5000):
         "https://isro.gov.in",
         "https://india.gov.in",
         "https://arxiv.org",
+        "https://espn.in",
+        "https://imdb.com",
+        "https://geeksforgeeks.org",
         "https://wikipedia.org"
     ]
-    queue = deque(seeds)
-    seen_hashes = {get_url_hash(u) for u in seeds}
+    random.shuffle(default_seeds)
+
+    # Resume saved frontier queue from previous run if available
+    saved_urls = []
+    if os.path.exists(FRONTIER_FILE):
+        with open(FRONTIER_FILE, "r", encoding="utf-8", errors="ignore") as f:
+            saved_urls = [line.strip() for line in f if line.strip()]
+
+    queue = deque(saved_urls + default_seeds)
+    seen_hashes = load_all_known_hashes()
+    for u in queue:
+        seen_hashes.add(get_url_hash(u))
+
     domain_timers = {}
     added_this_run = 0
 
-    connector = aiohttp.TCPConnector(limit=60, ttl_dns_cache=300)
+    connector = aiohttp.TCPConnector(limit=65, ttl_dns_cache=300)
     async with aiohttp.ClientSession(connector=connector) as session:
         while queue and added_this_run < pages_per_run:
             if os.path.exists(db_path) and os.path.getsize(db_path) >= MAX_SHARD_BYTES:
@@ -122,9 +151,8 @@ async def run_zenithalbot(pages_per_run=5000):
 
             batch, deferred = [], []
             now = time.time()
-            while queue and len(batch) < 45:
+            while queue and len(batch) < 50:
                 u = queue.popleft()
-                # Keep Wikipedia strictly capped at 5%
                 if "wikipedia.org" in u and total_docs > 0 and (wiki_docs / total_docs) >= 0.05:
                     continue
                 dom = urlparse(u).netloc
@@ -136,7 +164,7 @@ async def run_zenithalbot(pages_per_run=5000):
 
             queue.extend(deferred)
             if not batch:
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(0.2)
                 continue
 
             results = await asyncio.gather(*(crawl_single_page(session, u) for u in batch))
@@ -164,7 +192,7 @@ async def run_zenithalbot(pages_per_run=5000):
 
                     for l in links:
                         lh = get_url_hash(l)
-                        if lh not in seen_hashes and len(seen_hashes) < 500_000:
+                        if lh not in seen_hashes and len(seen_hashes) < 2_000_000:
                             seen_hashes.add(lh)
                             queue.append(l)
                 except Exception:
@@ -172,6 +200,11 @@ async def run_zenithalbot(pages_per_run=5000):
 
             conn.commit()
             print(f"[ZenithalBot] Shard: {db_path} | Added: {added_this_run:,} | Total in Shard: {total_docs:,}")
+
+    # Save remaining unvisited frontier links (up to 50,000) for the next 15-minute run
+    with open(FRONTIER_FILE, "w", encoding="utf-8") as f:
+        for u in list(queue)[:50000]:
+            f.write(u + "\n")
 
     # Calculate Zenithal PageRank
     c.execute("""
