@@ -1,5 +1,0 @@
-      - name: Install Libraries
-        run: pip install aiohttp beautifulsoup4
-
-      - name: Run ZenithalTurboBot
-        run: python zenithalturbobot.py
