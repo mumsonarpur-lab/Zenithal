@@ -1,20 +1,22 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Abhinit Pandey - ZenithalTurboBot Open Indexer
+# Copyright (c) 2026 Abhinit Pandey - ZenithalTurboBot Async Spider
 
 import os
 import re
 import glob
-import json
+import time
 import random
 import hashlib
 import sqlite3
-import urllib.request
-import urllib.parse
+import asyncio
+import aiohttp
+from bs4 import BeautifulSoup
+from urllib.parse import urljoin, urlparse
+from collections import deque
 
 os.makedirs("data", exist_ok=True)
 MAX_SHARD_BYTES = 75 * 1024 * 1024
-
-HEADERS = {"User-Agent": "ZenithalTurboBot/3.0 (https://vercel.app; contact@zenithal.local)"}
+TURBO_FRONTIER = "data/turbo_frontier.txt"
 
 def get_url_hash(url):
     return hashlib.blake2b(url.encode("utf-8"), digest_size=8).hexdigest()
@@ -40,7 +42,7 @@ def init_shard(db_path):
             url TEXT,
             title TEXT,
             snippet TEXT,
-            pagerank REAL DEFAULT 1.2
+            pagerank REAL DEFAULT 1.0
         )
     """)
     c.execute("""
@@ -48,89 +50,165 @@ def init_shard(db_path):
             title, snippet, url, content='pages', content_rowid='id', tokenize='porter unicode61'
         )
     """)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS links (
+            from_id INTEGER,
+            to_url TEXT
+        )
+    """)
     conn.commit()
     return conn
 
-def insert_page(c, url, title, snippet, pr=1.2):
-    h = get_url_hash(url)
-    c.execute(
-        "INSERT OR IGNORE INTO pages (url_hash, url, title, snippet, pagerank) VALUES (?, ?, ?, ?, ?)",
-        (h, url, title[:160], snippet[:240], pr)
-    )
-    if c.rowcount > 0:
-        rowid = c.lastrowid
-        c.execute(
-            "INSERT INTO inverted_index (rowid, title, snippet, url) VALUES (?, ?, ?, ?)",
-            (rowid, title[:160], snippet[:240], url)
-        )
-        return True
-    return False
+def load_all_known_hashes():
+    known = set()
+    for shard in glob.glob("data/zenithal_shard_*.db"):
+        try:
+            conn = sqlite3.connect(shard)
+            for (h,) in conn.execute("SELECT url_hash FROM pages"):
+                known.add(h)
+            conn.close()
+        except Exception:
+            pass
+    return known
 
-def run_turbobot(target_new=15000):
+async def fetch_page(session, url):
+    headers = {"User-Agent": "ZenithalTurboBot/2.0 (+https://vercel.app)"}
+    try:
+        async with session.get(url, headers=headers, timeout=6) as res:
+            if res.status != 200 or "text/html" not in res.headers.get("Content-Type", ""):
+                return None
+            html = await res.text(errors="ignore")
+            soup = BeautifulSoup(html, "html.parser")
+            for tag in soup(["script", "style", "noscript", "nav", "footer"]):
+                tag.decompose()
+
+            title = soup.title.string.strip() if soup.title and soup.title.string else url
+            snippet = " ".join(soup.get_text().split())[:220]
+
+            out_links = []
+            for a in soup.find_all("a", href=True):
+                full = urljoin(url, a["href"]).split("#")[0].split("?")[0]
+                parsed = urlparse(full)
+                if parsed.scheme in ("http", "https") and 10 < len(full) < 200:
+                    out_links.append(full)
+
+            return (url, title[:160], snippet, list(set(out_links))[:40])
+    except Exception:
+        return None
+
+async def run_turbobot(pages_per_run=5000):
     db_path = get_turbo_shard()
     conn = init_shard(db_path)
     c = conn.cursor()
 
     total_docs = c.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
     wiki_docs = c.execute("SELECT COUNT(*) FROM pages WHERE url LIKE '%wikipedia.org%'").fetchone()[0]
-    added = 0
 
-    # 1. OpenAlex Global & Indian Web/Research Index (95% non-Wikipedia bucket - never blocks GitHub)
-    topics = ["india", "technology", "science", "space", "computer", "history", "mathematics", "physics", "energy", "medicine", "news", "economics", "education", "engineering", "ai"]
-    random.shuffle(topics)
+    turbo_seeds = [
+        "https://hindustantimes.com",
+        "https://livemint.com",
+        "https://business-standard.com",
+        "https://moneycontrol.com",
+        "https://cricbuzz.com",
+        "https://ndtv.com",
+        "https://theverge.com",
+        "https://arstechnica.com",
+        "https://wired.com",
+        "https://nasa.gov",
+        "https://nature.com",
+        "https://sciencedaily.com",
+        "https://stackoverflow.com",
+        "https://github.com",
+        "https://wikipedia.org"
+    ]
+    random.shuffle(turbo_seeds)
 
-    for topic in topics:
-        if added >= int(target_new * 0.95):
-            break
-        page_num = random.randint(1, 200)
-        api_url = f"https://openalex.org{urllib.parse.quote(topic)}&per-page=200&page={page_num}"
-        try:
-            req = urllib.request.Request(api_url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=20) as res:
-                data = json.loads(res.read().decode("utf-8"))
-                for work in data.get("results", []):
-                    loc = work.get("primary_location") or {}
-                    landing = loc.get("landing_page_url") or work.get("doi") or work.get("id")
-                    title = work.get("title") or ""
-                    if not landing or not title or not landing.startswith("http"):
-                        continue
-                    source_name = (loc.get("source") or {}).get("display_name", "Global Web")
-                    year = work.get("publication_year", "")
-                    snippet = f"{title} — Published via {source_name} ({year}). Indexed by ZenithalTurboBot."
-                    if insert_page(c, landing, title, snippet, pr=1.25):
-                        added += 1
+    saved_urls = []
+    if os.path.exists(TURBO_FRONTIER):
+        with open(TURBO_FRONTIER, "r", encoding="utf-8", errors="ignore") as f:
+            saved_urls = [line.strip() for line in f if line.strip()]
+
+    queue = deque(saved_urls + turbo_seeds)
+    seen_hashes = load_all_known_hashes()
+    for u in queue:
+        seen_hashes.add(get_url_hash(u))
+
+    domain_timers = {}
+    added_this_run = 0
+
+    connector = aiohttp.TCPConnector(limit=65, ttl_dns_cache=300)
+    async with aiohttp.ClientSession(connector=connector) as session:
+        while queue and added_this_run < pages_per_run:
+            if os.path.exists(db_path) and os.path.getsize(db_path) >= MAX_SHARD_BYTES:
+                conn.commit()
+                conn.close()
+                db_path = get_turbo_shard()
+                conn = init_shard(db_path)
+                c = conn.cursor()
+
+            batch, deferred = [], []
+            now = time.time()
+            while queue and len(batch) < 50:
+                u = queue.popleft()
+                if "wikipedia.org" in u and total_docs > 0 and (wiki_docs / total_docs) >= 0.05:
+                    continue
+                dom = urlparse(u).netloc
+                if now - domain_timers.get(dom, 0) >= 0.8:
+                    domain_timers[dom] = now
+                    batch.append(u)
+                else:
+                    deferred.append(u)
+
+            queue.extend(deferred)
+            if not batch:
+                await asyncio.sleep(0.2)
+                continue
+
+            results = await asyncio.gather(*(fetch_page(session, u) for u in batch))
+            for item in results:
+                if not item:
+                    continue
+                url, title, snippet, links = item
+                h = get_url_hash(url)
+                try:
+                    c.execute(
+                        "INSERT OR IGNORE INTO pages (url_hash, url, title, snippet) VALUES (?, ?, ?, ?)",
+                        (h, url, title, snippet)
+                    )
+                    if c.rowcount > 0:
+                        rowid = c.lastrowid
+                        c.execute(
+                            "INSERT INTO inverted_index (rowid, title, snippet, url) VALUES (?, ?, ?, ?)",
+                            (rowid, title, snippet, url)
+                        )
                         total_docs += 1
-            conn.commit()
-            print(f"[ZenithalTurboBot] Added: {added:,} | Total in Shard: {total_docs:,}")
-        except Exception as e:
-            print(f"[ZenithalTurboBot] Topic {topic} skip: {e}")
+                        added_this_run += 1
+                        if "wikipedia.org" in url:
+                            wiki_docs += 1
+                        c.executemany("INSERT INTO links (from_id, to_url) VALUES (?, ?)", [(rowid, l) for l in links])
 
-    # 2. Wikipedia Random Batch (Strictly Capped at <= 5% of Total)
-    while added < target_new and (total_docs == 0 or (wiki_docs / total_docs) < 0.05):
-        wiki_url = "https://wikipedia.org"
-        try:
-            req = urllib.request.Request(wiki_url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=15) as res:
-                data = json.loads(res.read().decode("utf-8"))
-                items = data.get("query", {}).get("random", [])
-                if not items:
-                    break
-                for item in items:
-                    if total_docs > 0 and (wiki_docs / total_docs) >= 0.05:
-                        break
-                    wtitle = item.get("title", "")
-                    wurl = f"https://wikipedia.org{urllib.parse.quote(wtitle.replace(' ', '_'))}"
-                    wsnippet = f"{wtitle} - Encyclopedia reference article indexed by Zenithal."
-                    if insert_page(c, wurl, wtitle, wsnippet, pr=1.15):
-                        added += 1
-                        total_docs += 1
-                        wiki_docs += 1
-            conn.commit()
-        except Exception:
-            break
+                    for l in links:
+                        lh = get_url_hash(l)
+                        if lh not in seen_hashes and len(seen_hashes) < 2_000_000:
+                            seen_hashes.add(lh)
+                            queue.append(l)
+                except Exception:
+                    pass
 
+            conn.commit()
+            print(f"[ZenithalTurboBot] Shard: {db_path} | Added: {added_this_run:,} | Total in Shard: {total_docs:,}")
+
+    with open(TURBO_FRONTIER, "w", encoding="utf-8") as f:
+        for u in list(queue)[:50000]:
+            f.write(u + "\n")
+
+    c.execute("""
+        UPDATE pages SET pagerank = 1.0 + (
+            SELECT COUNT(*) * 0.15 FROM links WHERE links.to_url = pages.url
+        )
+    """)
+    conn.commit()
     conn.close()
-    print(f"[ZenithalTurboBot] Finished! Total added this run: {added:,}")
 
 if __name__ == "__main__":
-    run_turbobot(target_new=15000)
+    asyncio.run(run_turbobot(pages_per_run=5000))
