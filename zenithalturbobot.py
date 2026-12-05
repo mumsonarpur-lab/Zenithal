@@ -1,18 +1,20 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Abhinit Pandey - ZenithalTurboBot Mass Sitemap Indexer
+# Copyright (c) 2026 Abhinit Pandey - ZenithalTurboBot Open Indexer
 
 import os
 import re
 import glob
-import gzip
+import json
 import random
 import hashlib
 import sqlite3
 import urllib.request
-import xml.etree.ElementTree as ET
+import urllib.parse
 
 os.makedirs("data", exist_ok=True)
-MAX_SHARD_BYTES = 75 * 1024 * 1024  # 75 MB per shard
+MAX_SHARD_BYTES = 75 * 1024 * 1024
+
+HEADERS = {"User-Agent": "ZenithalTurboBot/3.0 (https://vercel.app; contact@zenithal.local)"}
 
 def get_url_hash(url):
     return hashlib.blake2b(url.encode("utf-8"), digest_size=8).hexdigest()
@@ -38,7 +40,7 @@ def init_shard(db_path):
             url TEXT,
             title TEXT,
             snippet TEXT,
-            pagerank REAL DEFAULT 1.0
+            pagerank REAL DEFAULT 1.2
         )
     """)
     c.execute("""
@@ -49,94 +51,86 @@ def init_shard(db_path):
     conn.commit()
     return conn
 
-def fetch_sitemap_urls(sitemap_url, max_urls=5000):
-    urls = []
-    try:
-        req = urllib.request.Request(sitemap_url, headers={"User-Agent": "ZenithalTurboBot/2.0"})
-        with urllib.request.urlopen(req, timeout=15) as res:
-            raw = res.read()
-            if sitemap_url.endswith(".gz"):
-                raw = gzip.decompress(raw)
-            root = ET.fromstring(raw)
-            for elem in root.iter():
-                if elem.tag.endswith("loc") and elem.text:
-                    loc = elem.text.strip()
-                    if loc.endswith(".xml") or loc.endswith(".xml.gz"):
-                        if len(urls) < max_urls:
-                            urls.extend(fetch_sitemap_urls(loc, max_urls - len(urls)))
-                    else:
-                        urls.append(loc)
-                        if len(urls) >= max_urls:
-                            break
-    except Exception as e:
-        print(f"[ZenithalTurboBot] Sitemap skip {sitemap_url}: {e}")
-    return urls
+def insert_page(c, url, title, snippet, pr=1.2):
+    h = get_url_hash(url)
+    c.execute(
+        "INSERT OR IGNORE INTO pages (url_hash, url, title, snippet, pagerank) VALUES (?, ?, ?, ?, ?)",
+        (h, url, title[:160], snippet[:240], pr)
+    )
+    if c.rowcount > 0:
+        rowid = c.lastrowid
+        c.execute(
+            "INSERT INTO inverted_index (rowid, title, snippet, url) VALUES (?, ?, ?, ?)",
+            (rowid, title[:160], snippet[:240], url)
+        )
+        return True
+    return False
 
-def run_turbobot():
+def run_turbobot(target_new=15000):
     db_path = get_turbo_shard()
     conn = init_shard(db_path)
     c = conn.cursor()
 
     total_docs = c.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
     wiki_docs = c.execute("SELECT COUNT(*) FROM pages WHERE url LIKE '%wikipedia.org%'").fetchone()[0]
-
-    # Major Global & Indian Sitemaps (95% Web + 5% Wikipedia)
-    sitemaps = [
-        "https://ndtv.com",
-        "https://indiatimes.com",
-        "https://thehindu.com",
-        "https://indianexpress.com",
-        "https://bbc.com",
-        "https://techcrunch.com",
-        "https://isro.gov.in",
-        "https://geeksforgeeks.org",
-        "https://wikipedia.org"
-    ]
-    random.shuffle(sitemaps)
-
     added = 0
-    for sm in sitemaps:
-        if added >= 15000:
+
+    # 1. OpenAlex Global & Indian Web/Research Index (95% non-Wikipedia bucket - never blocks GitHub)
+    topics = ["india", "technology", "science", "space", "computer", "history", "mathematics", "physics", "energy", "medicine", "news", "economics", "education", "engineering", "ai"]
+    random.shuffle(topics)
+
+    for topic in topics:
+        if added >= int(target_new * 0.95):
             break
-        found_urls = fetch_sitemap_urls(sm, max_urls=4000)
-        for url in found_urls:
-            if len(url) > 220 or not url.startswith("http"):
-                continue
-            if "wikipedia.org" in url and total_docs > 0 and (wiki_docs / total_docs) >= 0.05:
-                continue
+        page_num = random.randint(1, 200)
+        api_url = f"https://openalex.org{urllib.parse.quote(topic)}&per-page=200&page={page_num}"
+        try:
+            req = urllib.request.Request(api_url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=20) as res:
+                data = json.loads(res.read().decode("utf-8"))
+                for work in data.get("results", []):
+                    loc = work.get("primary_location") or {}
+                    landing = loc.get("landing_page_url") or work.get("doi") or work.get("id")
+                    title = work.get("title") or ""
+                    if not landing or not title or not landing.startswith("http"):
+                        continue
+                    source_name = (loc.get("source") or {}).get("display_name", "Global Web")
+                    year = work.get("publication_year", "")
+                    snippet = f"{title} — Published via {source_name} ({year}). Indexed by ZenithalTurboBot."
+                    if insert_page(c, landing, title, snippet, pr=1.25):
+                        added += 1
+                        total_docs += 1
+            conn.commit()
+            print(f"[ZenithalTurboBot] Added: {added:,} | Total in Shard: {total_docs:,}")
+        except Exception as e:
+            print(f"[ZenithalTurboBot] Topic {topic} skip: {e}")
 
-            if os.path.exists(db_path) and os.path.getsize(db_path) >= MAX_SHARD_BYTES:
-                conn.commit()
-                conn.close()
-                db_path = get_turbo_shard()
-                conn = init_shard(db_path)
-                c = conn.cursor()
-
-            h = get_url_hash(url)
-            host = url.replace("https://", "").replace("http://", "").split("/")[0]
-            slug = " ".join(url.split("/")[3:]).replace("-", " ").replace("_", " ").replace(".html", "").strip()
-            title = (f"{slug[:90].title()} - {host}" if slug else host)[:160]
-            snippet = f"Indexed web page from {host}: {slug[:150]}"
-
-            c.execute(
-                "INSERT OR IGNORE INTO pages (url_hash, url, title, snippet, pagerank) VALUES (?, ?, ?, ?, ?)",
-                (h, url, title, snippet, 1.2)
-            )
-            if c.rowcount > 0:
-                rowid = c.lastrowid
-                c.execute(
-                    "INSERT INTO inverted_index (rowid, title, snippet, url) VALUES (?, ?, ?, ?)",
-                    (rowid, title, snippet, url)
-                )
-                added += 1
-                total_docs += 1
-                if "wikipedia.org" in url:
-                    wiki_docs += 1
-
-        conn.commit()
-        print(f"[ZenithalTurboBot] Shard: {db_path} | Added: {added:,} | Total in Shard: {total_docs:,}")
+    # 2. Wikipedia Random Batch (Strictly Capped at <= 5% of Total)
+    while added < target_new and (total_docs == 0 or (wiki_docs / total_docs) < 0.05):
+        wiki_url = "https://wikipedia.org"
+        try:
+            req = urllib.request.Request(wiki_url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=15) as res:
+                data = json.loads(res.read().decode("utf-8"))
+                items = data.get("query", {}).get("random", [])
+                if not items:
+                    break
+                for item in items:
+                    if total_docs > 0 and (wiki_docs / total_docs) >= 0.05:
+                        break
+                    wtitle = item.get("title", "")
+                    wurl = f"https://wikipedia.org{urllib.parse.quote(wtitle.replace(' ', '_'))}"
+                    wsnippet = f"{wtitle} - Encyclopedia reference article indexed by Zenithal."
+                    if insert_page(c, wurl, wtitle, wsnippet, pr=1.15):
+                        added += 1
+                        total_docs += 1
+                        wiki_docs += 1
+            conn.commit()
+        except Exception:
+            break
 
     conn.close()
+    print(f"[ZenithalTurboBot] Finished! Total added this run: {added:,}")
 
 if __name__ == "__main__":
-    run_turbobot()
+    run_turbobot(target_new=15000)
