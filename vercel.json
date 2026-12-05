@@ -1,8 +1,7 @@
 {
-  "crons": [
-    {
-      "path": "/api/daily-update",
-      "schedule": "0 0 * * *"
+  "functions": {
+    "api/search.py": {
+      "includeFiles": "data/**"
     }
-  ]
+  }
 }
