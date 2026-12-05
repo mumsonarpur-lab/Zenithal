@@ -1,33 +1,5 @@
-name: ZenithalTurboBot Mass Indexer
-
-on:
-  schedule:
-    - cron: '7,22,37,52 * * * *' # Offset by 7 mins from ZenithalBot so they run smoothly together
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-jobs:
-  run-turbobot:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+      - name: Install Libraries
+        run: pip install aiohttp beautifulsoup4
 
       - name: Run ZenithalTurboBot
         run: python zenithalturbobot.py
-
-      - name: Safely Save Turbo Shards
-        run: |
-          git config user.name "ZenithalTurboBot"
-          git config user.email "turbobot@zenithal.local"
-          git add data/
-          git commit -m "ZenithalTurboBot: Added mass web index batch" || exit 0
-          git pull --rebase origin main
-          git push
