@@ -1,101 +1,186 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Abhinit Pandey - ZenithalBot Web Crawler
+
 import os
 import re
+import glob
 import time
-import requests
+import hashlib
+import sqlite3
+import asyncio
+import aiohttp
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
 
-MEILI_URL = os.environ["MEILI_URL"]           # e.g., https://meilisearch.io
-MEILI_ADMIN_KEY = os.environ["MEILI_ADMIN_KEY"]
+os.makedirs("data", exist_ok=True)
+MAX_SHARD_BYTES = 75 * 1024 * 1024  # 75 MB per shard (safe for GitHub)
 
-HEADERS = {"User-Agent": "ZenithalBot/1.0 (+https://vercel.app)"}
-MEILI_HEADERS = {
-    "Authorization": f"Bearer {MEILI_ADMIN_KEY}",
-    "Content-Type": "application/json"
-}
+def get_url_hash(url):
+    return hashlib.blake2b(url.encode("utf-8"), digest_size=8).hexdigest()
 
-# Starting seed URLs (Global + Indian web + 5% Wikipedia)
-SEED_URLS = [
-    "https://ndtv.com",
-    "https://indiatimes.com",
-    "https://thehindu.com",
-    "https://bbc.com",
-    "https://reuters.com",
-    "https://techcrunch.com",
-    "https://ycombinator.com",
-    "https://isro.gov.in",
-    "https://india.gov.in",
-    "https://wikipedia.org"
-]
+def get_active_shard():
+    shards = sorted(glob.glob("data/zenithal_shard_*.db"))
+    if not shards:
+        return "data/zenithal_shard_001.db"
+    latest = shards[-1]
+    if os.path.getsize(latest) >= MAX_SHARD_BYTES:
+        num = int(re.search(r"(\d+)\.db$", latest).group(1)) + 1
+        return f"data/zenithal_shard_{num:03d}.db"
+    return latest
 
-queue = deque(SEED_URLS)
-visited = set(SEED_URLS)
-crawled_docs = []
+def init_shard(db_path):
+    conn = sqlite3.connect(db_path)
+    c = conn.cursor()
+    c.execute("PRAGMA journal_mode=DELETE;")
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS pages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            url_hash TEXT UNIQUE,
+            url TEXT,
+            title TEXT,
+            snippet TEXT,
+            pagerank REAL DEFAULT 1.0
+        )
+    """)
+    c.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS inverted_index USING fts5(
+            title, snippet, url, content='pages', content_rowid='id', tokenize='porter unicode61'
+        )
+    """)
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS links (
+            from_id INTEGER,
+            to_url TEXT
+        )
+    """)
+    conn.commit()
+    return conn
 
-def is_allowed_wiki(url, total_count, wiki_count):
-    if "wikipedia.org" not in url:
-        return True
-    return total_count == 0 or (wiki_count / total_count) < 0.05
-
-def crawl_url(url):
+async def crawl_single_page(session, url):
+    headers = {"User-Agent": "ZenithalBot/1.0 (+https://vercel.app)"}
     try:
-        res = requests.get(url, headers=HEADERS, timeout=6)
-        if res.status_code != 200 or "text/html" not in res.headers.get("Content-Type", ""):
-            return None, []
+        async with session.get(url, headers=headers, timeout=6) as res:
+            if res.status != 200 or "text/html" not in res.headers.get("Content-Type", ""):
+                return None
+            html = await res.text(errors="ignore")
+            soup = BeautifulSoup(html, "html.parser")
+            for tag in soup(["script", "style", "noscript", "nav", "footer"]):
+                tag.decompose()
 
-        soup = BeautifulSoup(res.text, "html.parser")
-        title = soup.title.string.strip() if soup.title and soup.title.string else url
-        text = " ".join(soup.get_text().split())[:300]
+            title = soup.title.string.strip() if soup.title and soup.title.string else url
+            snippet = " ".join(soup.get_text().split())[:220]
 
-        # Discover new outbound & internal links just like Googlebot
-        new_links = []
-        for a in soup.find_all("a", href=True):
-            full_url = urljoin(url, a["href"]).split("#")[0]
-            parsed = urlparse(full_url)
-            if parsed.scheme in ("http", "https") and len(full_url) < 200:
-                new_links.append(full_url)
+            out_links = []
+            for a in soup.find_all("a", href=True):
+                full = urljoin(url, a["href"]).split("#")[0].split("?")[0]
+                parsed = urlparse(full)
+                if parsed.scheme in ("http", "https") and 10 < len(full) < 200:
+                    out_links.append(full)
 
-        doc_id = re.sub(r"[^a-zA-Z0-9_-]", "_", url)[:200]
-        doc = {
-            "id": doc_id,
-            "url": url,
-            "title": title[:180],
-            "content": text
-        }
-        return doc, new_links
+            return (url, title[:160], snippet, list(set(out_links))[:35])
     except Exception:
-        return None, []
+        return None
 
-def run_zenithalbot(max_pages=2000):
-    wiki_count = 0
-    while queue and len(crawled_docs) < max_pages:
-        batch_urls = []
-        while queue and len(batch_urls) < 25:
-            u = queue.popleft()
-            if is_allowed_wiki(u, len(crawled_docs), wiki_count):
-                batch_urls.append(u)
+async def run_zenithalbot(pages_per_run=5000):
+    db_path = get_active_shard()
+    conn = init_shard(db_path)
+    c = conn.cursor()
 
-        with ThreadPoolExecutor(max_workers=20) as pool:
-            results = list(pool.map(crawl_url, batch_urls))
+    total_docs = c.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
+    wiki_docs = c.execute("SELECT COUNT(*) FROM pages WHERE url LIKE '%wikipedia.org%'").fetchone()[0]
 
-        for doc, links in results:
-            if doc:
-                crawled_docs.append(doc)
-                if "wikipedia.org" in doc["url"]:
-                    wiki_count += 1
-            for link in links:
-                if link not in visited and len(visited) < 50000:
-                    visited.add(link)
-                    queue.append(link)
+    seeds = [
+        "https://ndtv.com",
+        "https://indiatimes.com",
+        "https://thehindu.com",
+        "https://indianexpress.com",
+        "https://anandabazar.com",
+        "https://bbc.com",
+        "https://reuters.com",
+        "https://techcrunch.com",
+        "https://ycombinator.com",
+        "https://isro.gov.in",
+        "https://india.gov.in",
+        "https://arxiv.org",
+        "https://wikipedia.org"
+    ]
+    queue = deque(seeds)
+    seen_hashes = {get_url_hash(u) for u in seeds}
+    domain_timers = {}
+    added_this_run = 0
 
-        # Push every 200 crawled pages to Meilisearch immediately
-        if len(crawled_docs) >= 200:
-            to_push = crawled_docs[:200]
-            del crawled_docs[:200]
-            r = requests.post(f"{MEILI_URL}/indexes/pages/documents", headers=MEILI_HEADERS, json=to_push)
-            print(f"ZenithalBot indexed 200 pages | Status: {r.status_code} | Queue: {len(queue)}")
+    connector = aiohttp.TCPConnector(limit=60, ttl_dns_cache=300)
+    async with aiohttp.ClientSession(connector=connector) as session:
+        while queue and added_this_run < pages_per_run:
+            if os.path.exists(db_path) and os.path.getsize(db_path) >= MAX_SHARD_BYTES:
+                conn.commit()
+                conn.close()
+                db_path = get_active_shard()
+                conn = init_shard(db_path)
+                c = conn.cursor()
+
+            batch, deferred = [], []
+            now = time.time()
+            while queue and len(batch) < 45:
+                u = queue.popleft()
+                # Keep Wikipedia strictly capped at 5%
+                if "wikipedia.org" in u and total_docs > 0 and (wiki_docs / total_docs) >= 0.05:
+                    continue
+                dom = urlparse(u).netloc
+                if now - domain_timers.get(dom, 0) >= 0.8:
+                    domain_timers[dom] = now
+                    batch.append(u)
+                else:
+                    deferred.append(u)
+
+            queue.extend(deferred)
+            if not batch:
+                await asyncio.sleep(0.25)
+                continue
+
+            results = await asyncio.gather(*(crawl_single_page(session, u) for u in batch))
+            for item in results:
+                if not item:
+                    continue
+                url, title, snippet, links = item
+                h = get_url_hash(url)
+                try:
+                    c.execute(
+                        "INSERT OR IGNORE INTO pages (url_hash, url, title, snippet) VALUES (?, ?, ?, ?)",
+                        (h, url, title, snippet)
+                    )
+                    if c.rowcount > 0:
+                        rowid = c.lastrowid
+                        c.execute(
+                            "INSERT INTO inverted_index (rowid, title, snippet, url) VALUES (?, ?, ?, ?)",
+                            (rowid, title, snippet, url)
+                        )
+                        total_docs += 1
+                        added_this_run += 1
+                        if "wikipedia.org" in url:
+                            wiki_docs += 1
+                        c.executemany("INSERT INTO links (from_id, to_url) VALUES (?, ?)", [(rowid, l) for l in links])
+
+                    for l in links:
+                        lh = get_url_hash(l)
+                        if lh not in seen_hashes and len(seen_hashes) < 500_000:
+                            seen_hashes.add(lh)
+                            queue.append(l)
+                except Exception:
+                    pass
+
+            conn.commit()
+            print(f"[ZenithalBot] Shard: {db_path} | Added: {added_this_run:,} | Total in Shard: {total_docs:,}")
+
+    # Calculate Zenithal PageRank
+    c.execute("""
+        UPDATE pages SET pagerank = 1.0 + (
+            SELECT COUNT(*) * 0.15 FROM links WHERE links.to_url = pages.url
+        )
+    """)
+    conn.commit()
+    conn.close()
 
 if __name__ == "__main__":
-    run_zenithalbot(max_pages=2000)
+    asyncio.run(run_zenithalbot(pages_per_run=5000))
