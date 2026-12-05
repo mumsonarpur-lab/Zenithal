@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Abhinit Pandey - ZenithalTurboBot Mass Indexer
+# Copyright (c) 2026 Abhinit Pandey - ZenithalTurboBot Mass Sitemap Indexer
 
 import os
 import re
 import glob
-import json
+import gzip
 import random
 import hashlib
 import sqlite3
 import urllib.request
-import urllib.parse
+import xml.etree.ElementTree as ET
 
 os.makedirs("data", exist_ok=True)
 MAX_SHARD_BYTES = 75 * 1024 * 1024  # 75 MB per shard
@@ -49,34 +49,62 @@ def init_shard(db_path):
     conn.commit()
     return conn
 
-def get_latest_cc_index():
-    req = urllib.request.Request("https://commoncrawl.org", headers={"User-Agent": "ZenithalTurboBot/1.0"})
-    with urllib.request.urlopen(req, timeout=15) as res:
-        return json.loads(res.read().decode("utf-8"))[0]["id"]
+def fetch_sitemap_urls(sitemap_url, max_urls=5000):
+    urls = []
+    try:
+        req = urllib.request.Request(sitemap_url, headers={"User-Agent": "ZenithalTurboBot/2.0"})
+        with urllib.request.urlopen(req, timeout=15) as res:
+            raw = res.read()
+            if sitemap_url.endswith(".gz"):
+                raw = gzip.decompress(raw)
+            root = ET.fromstring(raw)
+            for elem in root.iter():
+                if elem.tag.endswith("loc") and elem.text:
+                    loc = elem.text.strip()
+                    if loc.endswith(".xml") or loc.endswith(".xml.gz"):
+                        if len(urls) < max_urls:
+                            urls.extend(fetch_sitemap_urls(loc, max_urls - len(urls)))
+                    else:
+                        urls.append(loc)
+                        if len(urls) >= max_urls:
+                            break
+    except Exception as e:
+        print(f"[ZenithalTurboBot] Sitemap skip {sitemap_url}: {e}")
+    return urls
 
-def run_turbobot(target_new_pages=20000):
+def run_turbobot():
     db_path = get_turbo_shard()
     conn = init_shard(db_path)
     c = conn.cursor()
 
     total_docs = c.execute("SELECT COUNT(*) FROM pages").fetchone()[0]
-    cc_id = get_latest_cc_index()
+    wiki_docs = c.execute("SELECT COUNT(*) FROM pages WHERE url LIKE '%wikipedia.org%'").fetchone()[0]
 
-    # 95% Global & Indian Web + 5% Wikipedia
-    buckets = [
-        ("*.in/*", 1900),
-        ("*.org/*", 1900),
-        ("*.edu/*", 1900),
-        ("*.com/*", 1900),
-        ("*.gov.in/*", 1900),
-        ("en.wikipedia.org/*", 500)
+    # Major Global & Indian Sitemaps (95% Web + 5% Wikipedia)
+    sitemaps = [
+        "https://ndtv.com",
+        "https://indiatimes.com",
+        "https://thehindu.com",
+        "https://indianexpress.com",
+        "https://bbc.com",
+        "https://techcrunch.com",
+        "https://isro.gov.in",
+        "https://geeksforgeeks.org",
+        "https://wikipedia.org"
     ]
+    random.shuffle(sitemaps)
 
     added = 0
-    for _ in range(2):
-        if added >= target_new_pages:
+    for sm in sitemaps:
+        if added >= 15000:
             break
-        for pattern, limit in buckets:
+        found_urls = fetch_sitemap_urls(sm, max_urls=4000)
+        for url in found_urls:
+            if len(url) > 220 or not url.startswith("http"):
+                continue
+            if "wikipedia.org" in url and total_docs > 0 and (wiki_docs / total_docs) >= 0.05:
+                continue
+
             if os.path.exists(db_path) and os.path.getsize(db_path) >= MAX_SHARD_BYTES:
                 conn.commit()
                 conn.close()
@@ -84,46 +112,31 @@ def run_turbobot(target_new_pages=20000):
                 conn = init_shard(db_path)
                 c = conn.cursor()
 
-            page_num = random.randint(0, 800)
-            api_url = f"https://commoncrawl.org{cc_id}-index?url={urllib.parse.quote(pattern)}&output=json&limit={limit}&page={page_num}"
-            try:
-                req = urllib.request.Request(api_url, headers={"User-Agent": "ZenithalTurboBot/1.0"})
-                with urllib.request.urlopen(req, timeout=25) as res:
-                    lines = res.read().decode("utf-8", errors="ignore").strip().split("\n")
-                    for line in lines:
-                        if not line:
-                            continue
-                        rec = json.loads(line)
-                        if rec.get("status") != "200":
-                            continue
-                        url = rec.get("url", "")
-                        if not url or len(url) > 220:
-                            continue
+            h = get_url_hash(url)
+            host = url.replace("https://", "").replace("http://", "").split("/")[0]
+            slug = " ".join(url.split("/")[3:]).replace("-", " ").replace("_", " ").replace(".html", "").strip()
+            title = (f"{slug[:90].title()} - {host}" if slug else host)[:160]
+            snippet = f"Indexed web page from {host}: {slug[:150]}"
 
-                        h = get_url_hash(url)
-                        host = url.replace("https://", "").replace("http://", "").split("/")[0]
-                        slug = " ".join(url.split("/")[3:]).replace("-", " ").replace("_", " ").replace(".html", "").strip()
-                        title = (f"{slug[:90].title()} - {host}" if slug else host)[:160]
-                        snippet = f"Global web document indexed from {host}: {slug[:150]}"
+            c.execute(
+                "INSERT OR IGNORE INTO pages (url_hash, url, title, snippet, pagerank) VALUES (?, ?, ?, ?, ?)",
+                (h, url, title, snippet, 1.2)
+            )
+            if c.rowcount > 0:
+                rowid = c.lastrowid
+                c.execute(
+                    "INSERT INTO inverted_index (rowid, title, snippet, url) VALUES (?, ?, ?, ?)",
+                    (rowid, title, snippet, url)
+                )
+                added += 1
+                total_docs += 1
+                if "wikipedia.org" in url:
+                    wiki_docs += 1
 
-                        c.execute(
-                            "INSERT OR IGNORE INTO pages (url_hash, url, title, snippet, pagerank) VALUES (?, ?, ?, ?, ?)",
-                            (h, url, title, snippet, 1.15)
-                        )
-                        if c.rowcount > 0:
-                            rowid = c.lastrowid
-                            c.execute(
-                                "INSERT INTO inverted_index (rowid, title, snippet, url) VALUES (?, ?, ?, ?)",
-                                (rowid, title, snippet, url)
-                            )
-                            added += 1
-                            total_docs += 1
-                conn.commit()
-                print(f"[ZenithalTurboBot] Shard: {db_path} | Added this run: {added:,} | Total in Shard: {total_docs:,}")
-            except Exception as e:
-                print(f"[ZenithalTurboBot] Skipping slice {pattern}: {e}")
+        conn.commit()
+        print(f"[ZenithalTurboBot] Shard: {db_path} | Added: {added:,} | Total in Shard: {total_docs:,}")
 
     conn.close()
 
 if __name__ == "__main__":
-    run_turbobot(target_new_pages=20000)
+    run_turbobot()
