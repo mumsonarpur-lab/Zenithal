@@ -130,7 +130,14 @@
 </div>
 <div id="zenithal-live-feed" style="margin-top: 18px; font-size: 13px; color: var(--sub);"></div>
 </div>
-  <div class="main" id="results"></div>
+  <div id="searchTabs" style="display:none; justify-content:center; gap:10px; margin:0 auto 16px; max-width:720px; padding:0 20px;">
+  <button type="button" class="chip" id="tab-all" onclick="switchTab('all')" style="border-color:var(--accent);font-weight:700;">🔍 All</button>
+  <button type="button" class="chip" id="tab-images" onclick="switchTab('images')">🖼️ Images</button>
+  <button type="button" class="chip" id="tab-news" onclick="switchTab('news')">📰 News</button>
+  <button type="button" class="chip" id="tab-videos" onclick="switchTab('videos')">🎬 Videos</button>
+</div>
+<div class="main" id="results"></div>
+
   <footer>
     <div style="margin-bottom:8px;">
       <a href="/about.html">About</a> •
