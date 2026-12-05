@@ -1,0 +1,35 @@
+name: ZenithalBot Crawler
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-zenithalbot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Libraries
+        run: pip install aiohttp beautifulsoup4
+
+      - name: Run ZenithalBot
+        run: python zenithalbot.py
+
+      - name: Save Indexed Pages
+        run: |
+          git config user.name "ZenithalBot"
+          git config user.email "bot@zenithal.local"
+          git add data/
+          git commit -m "ZenithalBot: Indexed new web pages" || exit 0
+          git push
