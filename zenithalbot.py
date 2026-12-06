@@ -201,10 +201,12 @@ async def run_zenithalbot(pages_per_run=5000):
                     pass
 
             conn.commit()
-            print(f"[ZenithalBot] Shard: {db_path} | Added: {added_this_run:,} | Total in Shard: {total_docs:,}")
+                # Save remaining unvisited frontier links (up to 50,000) for the next 15-minute run
+        with open(FRONTIER_FILE, "w", encoding="utf-8") as f:
+            for u in list(queue)[:50000]:
+                f.write(u + "\n")
 
-    # Save remaining unvisited frontier links (up to 50,000) for the next 15-minute run
-         c.execute("""
+        c.execute("""
             UPDATE pages
             SET pagerank = 1.0 + (
                 SELECT COUNT(*) * 0.15 FROM links WHERE links.to_url = pages.url
@@ -214,9 +216,6 @@ async def run_zenithalbot(pages_per_run=5000):
         conn.commit()
         c.execute("VACUUM")
         conn.close()
-
-    conn.commit()
-    conn.close()
 
 if __name__ == "__main__":
     asyncio.run(run_zenithalbot(pages_per_run=5000))
