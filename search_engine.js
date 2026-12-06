@@ -77,21 +77,7 @@
   }
 
     const items = pages.filter(p => p.imageinfo && p.imageinfo[0]).map(p => {
-     
-    const q = (rawQuery || "").trim();
-    if (!q) return;
-    const tabs = document.getElementById("searchTabs");
-    if (tabs) tabs.style.display = "flex";
-    const box = document.getElementById("results");
-    box.style.display = "block";
-    box.innerHTML = '<div class="card">Searching Zenithal...</div>';
-
-    if (currentTab === "images" || currentTab === "videos") {
-      try { box.innerHTML = await searchMedia(q, currentTab); }
-      catch (e) { box.innerHTML = '<div class="card">Media search unavailable right now.</div>'; }
-      return;
-    }
-
+   
     const instant = (await getInstantAnswer(q)) || (await getExtraInstant(q));
     const apiQuery = currentTab === "news" ? q + " news" : q;
     try {
