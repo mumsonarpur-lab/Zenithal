@@ -77,20 +77,7 @@
   }
 
     const items = pages.filter(p => p.imageinfo && p.imageinfo[0]).map(p => {
-      const info = p.imageinfo[0];
-      const title = p.title.replace("File:", "").replace(/\.[^/.]+$/, "");
-      return { title, thumb: info.thumburl || info.url, full: info.url, page: info.descriptionurl };
-    });
-    if (!items.length) return '<div class="card">No ' + type + ' found for "<b>' + q + '</b>".</div>';
-    if (type === "videos") {
-      return items.filter(i => /\.(webm|ogv|mp4)$/i.test(i.full)).map(v =>
-        '<div class="card"><div class="title">🎬 ' + v.title + '</div><video controls src="' + v.full + '" style="width:100%;max-height:320px;border-radius:10px;margin-top:8px;"></video></div>'
-      ).join("") || '<div class="card">No playable videos matched "<b>' + q + '</b>".</div>';
-    }
-    return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;">' +
-      items.map(img => '<a href="' + img.page + '" target="_blank" class="card" style="padding:8px;margin:0;text-decoration:none;"><img src="' + img.thumb + '" style="width:100%;height:130px;object-fit:cover;border-radius:8px;"><div style="font-size:12px;color:var(--text);margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + img.title + '</div></a>').join("") + '</div>';
-  }
-  window.searchZenithal = async function (rawQuery) {
+     
     const q = (rawQuery || "").trim();
     if (!q) return;
     const tabs = document.getElementById("searchTabs");
