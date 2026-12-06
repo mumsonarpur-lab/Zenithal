@@ -15,7 +15,7 @@ from urllib.parse import urljoin, urlparse
 from collections import deque
 
 os.makedirs("data", exist_ok=True)
-MAX_SHARD_BYTES = 75 * 1024 * 1024  # 75 MB per shard
+MAX_SHARD_BYTES = 40 * 1024 * 1024
 FRONTIER_FILE = "data/frontier.txt"
 
 def get_url_hash(url):
@@ -56,6 +56,7 @@ def init_shard(db_path):
             to_url TEXT
         )
     """)
+    c.execute("CREATE INDEX IF NOT EXISTS idx_links_to_url ON links(to_url);")
     conn.commit()
     return conn
 
